@@ -1,0 +1,332 @@
+"""Local editor for vidcut: `vidcut serve <video>`.
+
+Serves the chapter editor on 127.0.0.1 only. The page can play each chapter,
+mark chapters to keep or drop, add notes, and start a render. Edits are saved
+to chapters.json; renders run `vidcut render` in a subprocess.
+"""
+import json
+import mimetypes
+import os
+import re
+import subprocess
+import sys
+import threading
+import webbrowser
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from urllib.parse import urlparse
+
+from vidcut.ui import page_html
+
+MAX_BODY = 1_000_000
+MAX_NOTE = 500
+LOCAL_HOSTS = {"127.0.0.1", "localhost"}
+THUMB_RE = re.compile(r"^chapter_\d{2,3}\.jpg$")
+
+
+class BadRequest(Exception):
+    pass
+
+
+class Busy(Exception):
+    pass
+
+
+def parse_range(header, size):
+    """'bytes=a-b' -> (start, end) inclusive, or None if it can't be served."""
+    m = re.fullmatch(r"bytes=(\d*)-(\d*)", (header or "").strip())
+    if not m or (not m.group(1) and not m.group(2)) or size == 0:
+        return None
+    if not m.group(1):
+        start, end = max(0, size - int(m.group(2))), size - 1
+    else:
+        start = int(m.group(1))
+        end = min(int(m.group(2)), size - 1) if m.group(2) else size - 1
+    if start > end or start >= size:
+        return None
+    return start, end
+
+
+def to_seconds(text):
+    """'5:00', '300', '4.5m' -> seconds; raises BadRequest."""
+    from vidcut.cli import parse_time
+    try:
+        secs = parse_time(text)
+    except (TypeError, ValueError):
+        raise BadRequest(f"Can't read time {text!r}. Use 5:00 or 300.")
+    if secs <= 0:
+        raise BadRequest("Target must be longer than 0 seconds.")
+    return secs
+
+
+def clean_settings(raw):
+    if not isinstance(raw, dict):
+        raise BadRequest("settings must be an object.")
+    s = {}
+    target = str(raw.get("target", "5:00")).strip()
+    to_seconds(target)
+    s["target"] = target
+    try:
+        s["pad"] = float(raw.get("pad", 0.5))
+        s["max_speed"] = float(raw.get("max_speed", 4.0))
+    except (TypeError, ValueError):
+        raise BadRequest("pad and max_speed must be numbers.")
+    if not 0 <= s["pad"] <= 10:
+        raise BadRequest("pad must be between 0 and 10 seconds.")
+    if not 1 <= s["max_speed"] <= 16:
+        raise BadRequest("max_speed must be between 1 and 16.")
+    s["keep_idle"] = bool(raw.get("keep_idle", False))
+    return s
+
+
+class App:
+    def __init__(self, video, out):
+        self.video = Path(video).resolve()
+        self.out = Path(out)
+        self.cfile = self.out / "chapters.json"
+        self.output = self.video.with_name(f"{self.video.stem}_short.mp4")
+        self.lock = threading.Lock()
+        self.job = None
+
+    def load(self):
+        return json.loads(self.cfile.read_text())
+
+    def save_edits(self, payload):
+        if not isinstance(payload, dict):
+            raise BadRequest("Body must be a JSON object.")
+        with self.lock:
+            data = self.load()
+            by_id = {c["id"]: c for c in data["chapters"]}
+            for item in payload.get("chapters", []):
+                c = by_id.get(item.get("id")) if isinstance(item, dict) else None
+                if c is None:
+                    raise BadRequest(f"Unknown chapter: {item!r}")
+                if "keep" in item:
+                    if not isinstance(item["keep"], bool):
+                        raise BadRequest("keep must be true or false.")
+                    c["keep"] = item["keep"]
+                if "note" in item:
+                    if not isinstance(item["note"], str) or len(item["note"]) > MAX_NOTE:
+                        raise BadRequest(f"note must be text up to {MAX_NOTE} characters.")
+                    c["note"] = item["note"]
+            if "settings" in payload:
+                data["settings"] = clean_settings(payload["settings"])
+            tmp = self.cfile.with_suffix(".json.tmp")
+            tmp.write_text(json.dumps(data, indent=2))
+            tmp.replace(self.cfile)
+            return data
+
+    def job_status(self):
+        with self.lock:
+            job = dict(self.job) if self.job else {"state": "idle"}
+        job.pop("proc", None)
+        job["has_output"] = self.output.exists()
+        return job
+
+    def start_render(self, raw):
+        settings = clean_settings(raw)
+        with self.lock:
+            if self.job and self.job["state"] == "running":
+                raise Busy("A render is already running.")
+            data = self.load()
+            data["settings"] = settings
+            self.cfile.write_text(json.dumps(data, indent=2))
+            if not any(c["keep"] for c in data["chapters"]):
+                raise BadRequest("Every chapter is dropped, nothing to render.")
+            cmd = [sys.executable, "-m", "vidcut", "render", str(self.video),
+                   "--target", str(to_seconds(settings["target"])),
+                   "--chapters", str(self.cfile),
+                   "--pad", str(settings["pad"]),
+                   "--max-speed", str(settings["max_speed"]),
+                   "-o", str(self.output)]
+            if settings["keep_idle"]:
+                cmd.append("--keep-idle")
+            self.job = {"state": "running", "log": "", "done_secs": 0.0,
+                        "final_secs": None, "output": str(self.output)}
+            threading.Thread(target=self._run, args=(cmd,), daemon=True).start()
+            return dict(self.job)
+
+    def _run(self, cmd):
+        env = dict(os.environ, PYTHONUNBUFFERED="1")
+        proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, env=env)
+        buf = ""
+        while True:
+            chunk = proc.stdout.read1(4096) if hasattr(proc.stdout, "read1") else proc.stdout.read(4096)
+            if not chunk:
+                break
+            buf = (buf + chunk.decode("utf-8", "replace"))[-8000:]
+            times = re.findall(r"time=(\d+):(\d+):([\d.]+)", buf)
+            final = re.search(r"final about (\d+):(\d+)", buf)
+            with self.lock:
+                self.job["log"] = buf[-4000:]
+                if times:
+                    h, m, s = times[-1]
+                    self.job["done_secs"] = int(h) * 3600 + int(m) * 60 + float(s)
+                if final:
+                    self.job["final_secs"] = int(final.group(1)) * 60 + int(final.group(2))
+        code = proc.wait()
+        with self.lock:
+            self.job["state"] = "done" if code == 0 else "failed"
+            self.job["log"] = buf[-4000:]
+
+
+def make_handler(app):
+    class Handler(BaseHTTPRequestHandler):
+        server_version = "vidcut"
+
+        def log_message(self, *args):
+            pass
+
+        # --- guards ---
+        def _host_ok(self):
+            host = (self.headers.get("Host") or "").rsplit(":", 1)[0].strip("[]")
+            return host in LOCAL_HOSTS
+
+        def _origin_ok(self):
+            origin = self.headers.get("Origin")
+            if origin is None:
+                return True
+            o = urlparse(origin)
+            return o.scheme == "http" and o.hostname in LOCAL_HOSTS and \
+                o.netloc == self.headers.get("Host")
+
+        def _guard(self, write=False):
+            if not self._host_ok() or (write and not self._origin_ok()):
+                self._json({"error": "Forbidden"}, 403)
+                return False
+            return True
+
+        # --- responses ---
+        def _json(self, obj, status=200):
+            body = json.dumps(obj).encode()
+            self.send_response(status)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(body)))
+            self.send_header("Cache-Control", "no-store")
+            self.end_headers()
+            self.wfile.write(body)
+
+        def _html(self, text):
+            body = text.encode()
+            self.send_response(200)
+            self.send_header("Content-Type", "text/html; charset=utf-8")
+            self.send_header("Content-Length", str(len(body)))
+            self.send_header("Cache-Control", "no-store")
+            self.end_headers()
+            self.wfile.write(body)
+
+        def _file(self, path):
+            if not path.is_file():
+                return self._json({"error": "Not found"}, 404)
+            size = path.stat().st_size
+            ctype = mimetypes.guess_type(path.name.lower())[0] or "application/octet-stream"
+            rng = self.headers.get("Range")
+            start, end, status = 0, size - 1, 200
+            if rng:
+                r = parse_range(rng, size)
+                if r is None:
+                    self.send_response(416)
+                    self.send_header("Content-Range", f"bytes */{size}")
+                    self.send_header("Content-Length", "0")
+                    self.end_headers()
+                    return
+                (start, end), status = r, 206
+            self.send_response(status)
+            self.send_header("Content-Type", ctype)
+            self.send_header("Accept-Ranges", "bytes")
+            self.send_header("Content-Length", str(end - start + 1))
+            self.send_header("Cache-Control", "no-store")
+            if status == 206:
+                self.send_header("Content-Range", f"bytes {start}-{end}/{size}")
+            self.end_headers()
+            try:
+                with open(path, "rb") as f:
+                    f.seek(start)
+                    left = end - start + 1
+                    while left > 0:
+                        chunk = f.read(min(256 * 1024, left))
+                        if not chunk:
+                            break
+                        self.wfile.write(chunk)
+                        left -= len(chunk)
+            except (BrokenPipeError, ConnectionResetError):
+                pass
+
+        def _body(self):
+            try:
+                n = int(self.headers.get("Content-Length") or 0)
+            except ValueError:
+                raise BadRequest("Bad Content-Length.")
+            if n > MAX_BODY:
+                raise BadRequest("Body too large.")
+            try:
+                return json.loads(self.rfile.read(n) or b"{}")
+            except json.JSONDecodeError:
+                raise BadRequest("Body is not valid JSON.")
+
+        # --- routes ---
+        def do_GET(self):
+            if not self._guard():
+                return
+            path = urlparse(self.path).path
+            if path == "/":
+                return self._html(page_html(None, mode="serve"))
+            if path == "/api/chapters":
+                return self._json(app.load())
+            if path == "/api/render":
+                return self._json(app.job_status())
+            if path == "/video":
+                return self._file(app.video)
+            if path == "/output":
+                return self._file(app.output)
+            if path.startswith("/thumbs/"):
+                name = path[len("/thumbs/"):]
+                if THUMB_RE.match(name):
+                    return self._file(app.out / "thumbs" / name)
+            self._json({"error": "Not found"}, 404)
+
+        def do_PUT(self):
+            if not self._guard(write=True):
+                return
+            if urlparse(self.path).path != "/api/chapters":
+                return self._json({"error": "Not found"}, 404)
+            try:
+                self._json(app.save_edits(self._body()))
+            except BadRequest as e:
+                self._json({"error": str(e)}, 400)
+
+        def do_POST(self):
+            if not self._guard(write=True):
+                return
+            if urlparse(self.path).path != "/api/render":
+                return self._json({"error": "Not found"}, 404)
+            try:
+                self._json(app.start_render(self._body()), 202)
+            except BadRequest as e:
+                self._json({"error": str(e)}, 400)
+            except Busy as e:
+                self._json({"error": str(e)}, 409)
+
+    return Handler
+
+
+def make_server(video, out, port=8765):
+    app = App(video, out)
+    return ThreadingHTTPServer(("127.0.0.1", port), make_handler(app)), app
+
+
+def serve(video, out, port=8765, open_browser=True):
+    try:
+        httpd, _app = make_server(video, out, port)
+    except OSError as e:
+        sys.exit(f"Can't use port {port}: {e.strerror}. Try --port {port + 1}.")
+    url = f"http://127.0.0.1:{httpd.server_address[1]}/"
+    print(f"vidcut editor: {url}\nEdits save to {Path(out) / 'chapters.json'}. Ctrl+C to stop.")
+    if open_browser:
+        threading.Timer(0.3, webbrowser.open, args=(url,)).start()
+    try:
+        httpd.serve_forever()
+    except KeyboardInterrupt:
+        print("\nStopped.")
+    finally:
+        httpd.server_close()

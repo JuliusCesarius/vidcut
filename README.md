@@ -7,7 +7,7 @@ screen doesn't move, and speeds up the rest to fit.
 ## Requirements
 
 - Python 3.9+
-- ffmpeg (`brew install ffmpeg` on macOS)
+- ffmpeg 7 or newer (`brew install ffmpeg` on macOS)
 
 ## Install
 
@@ -35,6 +35,20 @@ pip install -e .
    Output: `recording_short.mp4`. Instead of `--drop`, you can set
    `"keep": false` in `chapters.json`.
 
+3. Or do step 2 in the browser:
+
+   ```bash
+   vidcut serve recording.mp4
+   ```
+
+   Opens a local editor at `http://127.0.0.1:8765/`. Play any chapter, keep or
+   drop it, add notes, set the final length and press **Render video**. Edits
+   save to `chapters.json` as you go; the result plays in the page. The server
+   listens on 127.0.0.1 only. Ctrl+C stops it.
+
+The editor and `preview.html` use the
+[DashOne Design System](https://claude.ai/artifact/5vVd2f4uhSKt4Nh9Ancpkp).
+
 ## Options
 
 | Command | Option | Default | What it does |
@@ -49,6 +63,8 @@ pip install -e .
 | render | `--keep-idle` | off | Don't cut idle stretches |
 | render | `--max-speed` | 4.0 | Speed-up cap |
 | render | `-o` | `<name>_short.mp4` | Output file |
+| serve | `--port` | 8765 | Local port for the editor |
+| serve | `--no-open` | off | Don't open the browser |
 
 ## License
 
