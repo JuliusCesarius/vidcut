@@ -1,0 +1,22 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "vidcut"
+version = "0.1.0"
+description = "Shorten silent screen recordings: detect chapters, cut idle parts, fit a target length."
+readme = "README.md"
+requires-python = ">=3.9"
+license = { text = "MIT" }
+authors = [{ name = "Jules Avila" }]
+dependencies = []
+
+[project.scripts]
+vidcut = "vidcut.cli:main"
+
+[project.optional-dependencies]
+dev = ["pytest"]
+
+[tool.setuptools.packages.find]
+where = ["src"]
