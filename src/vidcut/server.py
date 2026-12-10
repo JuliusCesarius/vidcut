@@ -20,6 +20,7 @@ from vidcut.ui import page_html
 
 MAX_BODY = 1_000_000
 MAX_NOTE = 500
+MAX_TITLE = 120
 LOCAL_HOSTS = {"127.0.0.1", "localhost"}
 THUMB_RE = re.compile(r"^chapter_\d{2,3}\.jpg$")
 
@@ -105,6 +106,10 @@ class App:
                     if not isinstance(item["keep"], bool):
                         raise BadRequest("keep must be true or false.")
                     c["keep"] = item["keep"]
+                if "title" in item:
+                    if not isinstance(item["title"], str) or len(item["title"]) > MAX_TITLE:
+                        raise BadRequest(f"title must be text up to {MAX_TITLE} characters.")
+                    c["title"] = item["title"].strip()
                 if "note" in item:
                     if not isinstance(item["note"], str) or len(item["note"]) > MAX_NOTE:
                         raise BadRequest(f"note must be text up to {MAX_NOTE} characters.")

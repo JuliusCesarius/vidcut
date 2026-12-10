@@ -117,3 +117,12 @@ def test_static_page_points_at_sibling_video():
     html = page_html({"video": "/x/My Rec.MP4", "duration": 1, "chapters": [], "idle": []})
     assert 'const VIDEO_SRC = "../My%20Rec.MP4"' in html
     assert 'const MODE = "static"' in html
+
+
+def test_save_title(server):
+    port, app = server
+    status, _, _ = request(port, "PUT", "/api/chapters", {"chapters": [{"id": 1, "title": "  Intro  "}]})
+    assert status == 200
+    assert app.load()["chapters"][0]["title"] == "Intro"
+    status, _, _ = request(port, "PUT", "/api/chapters", {"chapters": [{"id": 1, "title": "x" * 121}]})
+    assert status == 400

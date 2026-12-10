@@ -144,6 +144,7 @@ def cmd_analyze(args):
             "end": round(e, 2),
             "length": fmt(e - s),
             "idle_pct": round(100 * idle_secs / (e - s)),
+            "title": "",
             "keep": True,
             "note": "",
         })
