@@ -232,9 +232,10 @@ code{font-family:var(--font-mono);font-size:13px;background:var(--warm);color:va
 .sw-kept{background:var(--blue)}
 .sw-idle{background:var(--blue) repeating-linear-gradient(135deg,rgba(255,255,255,.6) 0 3px,transparent 3px 7px)}
 .sw-dropped{background:var(--warm) repeating-linear-gradient(135deg,var(--line-strong) 0 2px,transparent 2px 7px)}
-.toprow{grid-column:1/-1;display:grid;grid-template-columns:380px minmax(0,1fr);gap:var(--step-6);align-items:start}
+.toprow{grid-column:1/-1;display:grid;grid-template-columns:minmax(0,1fr) 380px;gap:var(--step-6);align-items:start}
 .toprow>.card:not(.finalcut){position:sticky;top:var(--step-6)}
-@media (max-width:1100px){.toprow{grid-template-columns:1fr}.toprow .finalcut{order:-1}.toprow>.card{position:static}}
+.toprow .finalcut{order:-1}
+@media (max-width:1100px){.toprow{grid-template-columns:1fr}.toprow>.card{position:static}}
 .finalcut .player-label{margin:0;flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .stage{display:flex;justify-content:center;align-items:center;background:#000;border-radius:var(--radius-lg);
   overflow:hidden;min-height:200px}
