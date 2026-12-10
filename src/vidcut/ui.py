@@ -232,7 +232,9 @@ code{font-family:var(--font-mono);font-size:13px;background:var(--warm);color:va
 .sw-kept{background:var(--blue)}
 .sw-idle{background:var(--blue) repeating-linear-gradient(135deg,rgba(255,255,255,.6) 0 3px,transparent 3px 7px)}
 .sw-dropped{background:var(--warm) repeating-linear-gradient(135deg,var(--line-strong) 0 2px,transparent 2px 7px)}
-.finalcut{grid-column:1/-1}
+.toprow{grid-column:1/-1;display:grid;grid-template-columns:380px minmax(0,1fr);gap:var(--step-6);align-items:start}
+.toprow>.card:not(.finalcut){position:sticky;top:var(--step-6)}
+@media (max-width:1100px){.toprow{grid-template-columns:1fr}.toprow .finalcut{order:-1}.toprow>.card{position:static}}
 .finalcut .player-label{margin:0;flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .stage{display:flex;justify-content:center;align-items:center;background:#000;border-radius:var(--radius-lg);
   overflow:hidden;min-height:200px}
@@ -262,20 +264,57 @@ TEMPLATE = r"""<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">
   <p class="stats" id="stats"></p>
 </header>
 <main>
-  <section class="card finalcut" aria-labelledby="final-h">
-    <div class="tl-head">
-      <h2 id="final-h">Final cut preview</h2>
-      <p class="player-label" id="final-label">Kept parts back to back, at render speed. Nothing is rendered.</p>
-    </div>
+  <div class="toprow">
+  <section class="card serve-only" aria-labelledby="render-h">
+    <h2 id="render-h">Render</h2>
     <div class="body">
-      <div class="stage" id="fc-stage"><video id="final" preload="metadata" playsinline></video></div>
-      <div class="fc-controls">
-        <button class="btn primary small" id="fc-play" type="button">Play</button>
-        <input type="range" id="fc-seek" min="0" max="1" step="0.1" value="0" aria-label="Final cut position">
-        <span class="tl-time" id="fc-time">0:00 / 0:00</span>
+      <div class="field"><label for="target">Final length</label>
+        <input id="target" type="text" inputmode="numeric" value="5:00"></div>
+      <div class="field"><label for="pad">Seconds kept from each idle stretch</label>
+        <input id="pad" type="number" min="0" max="10" step="0.5" value="0.5"></div>
+      <div class="field"><label for="maxspeed">Speed-up cap</label>
+        <input id="maxspeed" type="number" min="1" max="16" step="0.5" value="4"></div>
+      <label class="check"><input id="keepidle" type="checkbox"> Don't cut idle stretches</label>
+      <div class="estimate" id="estimate" aria-live="polite"></div>
+      <div class="row">
+        <button class="btn primary" id="render" type="button">Render video</button>
+        <span class="status" id="save-status" aria-live="polite"></span>
+      </div>
+      <div id="job" class="hidden">
+        <div class="bar" role="progressbar" aria-label="Render progress" aria-valuemin="0"
+             aria-valuemax="100"><div id="bar"></div></div>
+        <p class="status" id="job-status" aria-live="polite"></p>
+        <pre class="log hidden" id="log"></pre>
+      </div>
+      <div id="result" class="hidden">
+        <p class="player-label">Result</p>
+        <video id="result-video" controls preload="metadata" playsinline></video>
+        <p class="status">Saved to <code id="result-path"></code></p>
       </div>
     </div>
   </section>
+  <section class="card static-only" aria-labelledby="edit-h">
+    <h2 id="edit-h">Edit and render</h2>
+    <div class="body">
+      <p>This page is read-only. To keep or drop chapters, add notes and render from the browser, run:</p>
+      <p><code id="serve-cmd"></code></p>
+    </div>
+  </section>
+    <section class="card finalcut" aria-labelledby="final-h">
+      <div class="tl-head">
+        <h2 id="final-h">Final cut preview</h2>
+        <p class="player-label" id="final-label">Kept parts back to back, at render speed. Nothing is rendered.</p>
+      </div>
+      <div class="body">
+        <div class="stage" id="fc-stage"><video id="final" preload="metadata" playsinline></video></div>
+        <div class="fc-controls">
+          <button class="btn primary small" id="fc-play" type="button">Play</button>
+          <input type="range" id="fc-seek" min="0" max="1" step="0.1" value="0" aria-label="Final cut position">
+          <span class="tl-time" id="fc-time">0:00 / 0:00</span>
+        </div>
+      </div>
+    </section>
+  </div>
   <section class="card timeline" aria-labelledby="timeline-h">
     <div class="tl-head">
       <h2 id="timeline-h">Timeline</h2>
@@ -318,41 +357,6 @@ TEMPLATE = r"""<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">
       <div class="body">
         <p class="player-label" id="player-label">Pick a chapter and press Play.</p>
         <video id="player" controls preload="metadata" playsinline></video>
-      </div>
-    </section>
-    <section class="card serve-only" aria-labelledby="render-h">
-      <h2 id="render-h">Render</h2>
-      <div class="body">
-        <div class="field"><label for="target">Final length</label>
-          <input id="target" type="text" inputmode="numeric" value="5:00"></div>
-        <div class="field"><label for="pad">Seconds kept from each idle stretch</label>
-          <input id="pad" type="number" min="0" max="10" step="0.5" value="0.5"></div>
-        <div class="field"><label for="maxspeed">Speed-up cap</label>
-          <input id="maxspeed" type="number" min="1" max="16" step="0.5" value="4"></div>
-        <label class="check"><input id="keepidle" type="checkbox"> Don't cut idle stretches</label>
-        <div class="estimate" id="estimate" aria-live="polite"></div>
-        <div class="row">
-          <button class="btn primary" id="render" type="button">Render video</button>
-          <span class="status" id="save-status" aria-live="polite"></span>
-        </div>
-        <div id="job" class="hidden">
-          <div class="bar" role="progressbar" aria-label="Render progress" aria-valuemin="0"
-               aria-valuemax="100"><div id="bar"></div></div>
-          <p class="status" id="job-status" aria-live="polite"></p>
-          <pre class="log hidden" id="log"></pre>
-        </div>
-        <div id="result" class="hidden">
-          <p class="player-label">Result</p>
-          <video id="result-video" controls preload="metadata" playsinline></video>
-          <p class="status">Saved to <code id="result-path"></code></p>
-        </div>
-      </div>
-    </section>
-    <section class="card static-only" aria-labelledby="edit-h">
-      <h2 id="edit-h">Edit and render</h2>
-      <div class="body">
-        <p>This page is read-only. To keep or drop chapters, add notes and render from the browser, run:</p>
-        <p><code id="serve-cmd"></code></p>
       </div>
     </section>
   </aside>
