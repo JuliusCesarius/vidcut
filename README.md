@@ -52,7 +52,8 @@ pip install -e .
      chapters share one speed so the output fits the final length.
    - **Trim and split** (scissors next to each time range): set a chapter's
      start or end, or split it in two, typing a time or taking it from the
-     Source player. Parts left between chapters are cut.
+     Source player. Parts left between chapters are cut. **Undo** (or Cmd/Ctrl+Z)
+     reverts the last trim or split and keeps later edits to titles, notes and speeds.
 
 The editor and `preview.html` use the
 [DashOne Design System](https://claude.ai/artifact/5vVd2f4uhSKt4Nh9Ancpkp).

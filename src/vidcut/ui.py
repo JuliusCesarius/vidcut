@@ -363,7 +363,11 @@ TEMPLATE = r"""<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">
     </div>
   </section>
   <section class="card" aria-labelledby="chapters-h">
-    <h2 id="chapters-h">Chapters</h2>
+    <div class="tl-head">
+      <h2 id="chapters-h">Chapters</h2>
+      <button class="btn ghost small serve-only" id="undo" type="button" disabled
+              title="Undo the last trim or split (Cmd or Ctrl + Z)">Undo</button>
+    </div>
     <div class="body tablewrap"><table>
       <thead><tr><th>Keep</th><th class="num">#</th><th>Title</th><th>Time</th><th>Speed</th><th>Thumbnail</th><th>Watch</th></tr></thead>
       <tbody id="rows"></tbody>
@@ -630,12 +634,15 @@ function openTrim(c, anchor) {
     if (!(s0 >= 0) || !(e0 > 0)) return fail("Write times like 1:23.5.");
     if (s0 < lo - 0.001 || e0 > hi + 0.001) return fail("Stay between " + preciseTime(lo) + " and " + preciseTime(hi) + ".");
     if (e0 - s0 < 0.5) return fail("The chapter must last at least 0.5 s.");
+    if (Math.abs(s0 - c.start) < 0.001 && Math.abs(e0 - c.end) < 0.001) return closeTrim();
+    pushUndo("trim of chapter " + c.id);
     c.start = Math.round(s0 * 1000) / 1000; c.end = Math.round(e0 * 1000) / 1000;
     closeTrim(); saveStructure();
   };
   split.onclick = () => {
     const t = parseTime(splitIn.value);
     if (!(t > c.start + 0.5 && t < c.end - 0.5)) return fail("Split inside the chapter, at least 0.5 s from each end.");
+    pushUndo("split of chapter " + c.id);
     const second = {...c, start: Math.round(t * 1000) / 1000, thumb: null, note: ""};
     c.end = second.start;
     DATA.chapters.splice(i + 1, 0, second);
@@ -667,7 +674,49 @@ function openTrim(c, anchor) {
   }};
   startIn.focus(); startIn.select();
 }
-function saveStructure() {
+// ---------- undo for trim and split ----------
+// Each entry is the chapter layout before a trim or split. Undo restores
+// the layout but keeps later edits (keep, title, note, speed) by copying
+// them from the current chapter that overlaps each restored one the most.
+const undoStack = [];
+const layoutOf = () => DATA.chapters.map(c => ({start: c.start, end: c.end, keep: c.keep, title: c.title || "",
+  note: c.note || "", speed: c.speed || null, thumb: c.thumb || null}));
+function pushUndo(label) {
+  undoStack.push({label, chapters: layoutOf()});
+  if (undoStack.length > 30) undoStack.shift();
+  updateUndo();
+}
+function updateUndo() {
+  const b = $("undo"), top = undoStack[undoStack.length - 1];
+  b.disabled = !top;
+  b.textContent = top ? "Undo " + top.label : "Undo";
+}
+function undo() {
+  const top = undoStack.pop();
+  if (!top) return;
+  const now = layoutOf();
+  for (const old of top.chapters) {
+    let best = null, bestOv = 0;
+    for (const c of now) {
+      const ov = Math.min(old.end, c.end) - Math.max(old.start, c.start);
+      if (ov > bestOv) { best = c; bestOv = ov; }
+    }
+    if (best) Object.assign(old, {keep: best.keep, title: best.title, note: best.note, speed: best.speed});
+  }
+  DATA.chapters = top.chapters;
+  updateUndo();
+  saveStructure("Undid " + top.label + ", saved");
+}
+$("undo").onclick = undo;
+document.addEventListener("keydown", e => {
+  if (MODE !== "serve" || e.key.toLowerCase() !== "z" || !(e.metaKey || e.ctrlKey) || e.shiftKey) return;
+  if (e.target.closest("input, textarea, select, [contenteditable]")) return;
+  if (!undoStack.length) return;
+  e.preventDefault();
+  undo();
+});
+
+function saveStructure(doneMsg) {
   clearTimeout(saveTimer);
   saving = saving.then(async () => {
     $("save-status").textContent = "Saving…";
@@ -678,7 +727,7 @@ function saveStructure() {
       const j = await r.json();
       if (!r.ok) throw new Error(j.error || r.status);
       DATA = j;
-      $("save-status").textContent = "Saved to chapters.json";
+      $("save-status").textContent = doneMsg || "Saved to chapters.json";
     } catch (e) {
       DATA = await (await fetch("/api/chapters")).json();
       $("save-status").innerHTML = "";
