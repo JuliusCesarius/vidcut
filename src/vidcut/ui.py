@@ -89,8 +89,6 @@ tr.active td:first-child{box-shadow:inset 2px 0 0 var(--blue)}
   padding:2px var(--step-3);border-radius:var(--radius-pill);font-size:13px;font-weight:500;
   background:var(--warm);color:var(--pine)}
 .badge.high{background:var(--warn-bg);color:var(--warn)}
-.keepwrap{display:flex;align-items:center;gap:var(--step-2);font-size:13px;color:var(--pine);
-  white-space:nowrap}
 button,input{font:inherit;color:inherit}
 button:focus,input:focus{outline:none}
 button:focus-visible,.switch input:focus-visible+span{outline:2px solid var(--focus-ring);outline-offset:2px}
@@ -125,8 +123,9 @@ input.note:focus,.field input:focus{border-color:var(--focus-ring);
   box-shadow:0 0 0 1px var(--focus-ring),var(--shadow-focus)}
 input.note{width:100%;min-width:160px}
 input.note.title{min-width:0;width:100%;color:var(--void);font-weight:500}
-td.titlecell{width:280px;max-width:280px}
-.title-wrap{display:flex;align-items:center;gap:var(--step-1);min-width:0;max-width:280px}
+#rows td{width:1%;white-space:nowrap}
+#rows td.titlecell{width:auto;max-width:0;white-space:normal}
+.title-wrap{display:flex;align-items:center;gap:var(--step-1);min-width:0}
 .title-text{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;
   color:var(--void);font-weight:500;font-size:14px}
 .title-text.empty{color:var(--ash);font-weight:400}
@@ -136,8 +135,7 @@ tr.dropped .title-text{color:var(--ash)}
   transition:background var(--dur-base) var(--ease-std)}
 .icon-btn:hover{background:var(--warm);color:var(--void)}
 @media (pointer:coarse){.icon-btn{width:var(--hit);height:var(--hit)}}
-.note-wrap{position:relative;display:flex;align-items:center;gap:var(--step-1);min-width:0;
-  max-width:280px;margin-top:2px}
+.note-wrap{position:relative;display:flex;align-items:center;gap:var(--step-1);min-width:0;margin-top:2px}
 .note-text{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;
   color:var(--ash);font-size:13px}
 .icon-btn.small{width:28px;height:28px}
@@ -154,6 +152,23 @@ tr.dropped .title-text{color:var(--ash)}
 @media (prefers-color-scheme:dark){.pop{box-shadow:0 12px 32px rgba(0,0,0,.5);border:1px solid var(--line)}}
 .pop input.note{width:100%}
 .pop-hint{margin:var(--step-2) 0 0;font-size:12px;color:var(--ash)}
+.range-row{display:flex;align-items:center;gap:2px}
+.speed-sel{min-height:36px;padding:0 var(--step-2);border-radius:var(--radius-md);border:1px solid var(--line-strong);
+  background:var(--card);color:var(--ink);font-family:var(--font-mono);font-size:13px;cursor:pointer}
+.speed-sel:focus-visible{outline:2px solid var(--focus-ring);outline-offset:2px}
+@media (pointer:coarse){.speed-sel{min-height:var(--hit)}}
+.speed-text{font-family:var(--font-mono);font-size:13px;color:var(--pine)}
+.trim-pop{width:380px}
+.pop-title{margin:0 0 var(--step-3);font-weight:600;color:var(--void);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.trim-field{display:grid;grid-template-columns:64px minmax(0,1fr) auto;align-items:center;gap:var(--step-2);
+  margin-bottom:var(--step-2);font-size:13px;color:var(--pine)}
+.trim-field input.note{font-family:var(--font-mono)}
+.pop-actions{display:flex;gap:var(--step-2);justify-content:flex-end;margin:var(--step-2) 0}
+.trim-pop hr{border:0;border-top:1px solid var(--line);margin:var(--step-3) 0}
+.pop-hint.error{color:var(--err)}
+.btn.ghost{background:transparent;color:var(--blue-deep)}
+.btn.ghost:hover{background:var(--grape-ice)}
+.track .seg.fixed{box-shadow:inset 0 -3px 0 var(--warn),inset -1px 0 0 var(--card)}
 .timecell{display:flex;flex-direction:column;gap:2px;white-space:nowrap}
 .timecell .range{font-family:var(--font-mono);font-size:13px;color:var(--void)}
 .timecell .meta{display:flex;align-items:center;gap:var(--step-2);font-size:12px;color:var(--pine)}
@@ -230,6 +245,7 @@ code{font-family:var(--font-mono);font-size:13px;background:var(--warm);color:va
 .legend{display:flex;gap:var(--step-4);flex-wrap:wrap;align-items:center;margin:var(--step-2) 0 0}
 .sw{display:inline-block;width:14px;height:14px;border-radius:4px;vertical-align:-2px;margin-right:6px}
 .sw-kept{background:var(--blue)}
+.sw-fixed{background:var(--blue);box-shadow:inset 0 -4px 0 var(--warn)}
 .sw-idle{background:var(--blue) repeating-linear-gradient(135deg,rgba(255,255,255,.6) 0 3px,transparent 3px 7px)}
 .sw-dropped{background:var(--warm) repeating-linear-gradient(135deg,var(--line-strong) 0 2px,transparent 2px 7px)}
 .toprow{grid-column:1/-1;display:grid;grid-template-columns:minmax(0,1fr) 380px;gap:var(--step-6);align-items:start}
@@ -341,6 +357,7 @@ TEMPLATE = r"""<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">
         <span><i class="sw sw-kept"></i>Kept chapter</span>
         <span><i class="sw sw-idle"></i>Idle, cut</span>
         <span><i class="sw sw-dropped"></i>Dropped chapter</span>
+        <span><i class="sw sw-fixed"></i>Own speed</span>
         <span id="tl-note"></span>
       </p>
     </div>
@@ -348,7 +365,7 @@ TEMPLATE = r"""<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">
   <section class="card" aria-labelledby="chapters-h">
     <h2 id="chapters-h">Chapters</h2>
     <div class="body tablewrap"><table>
-      <thead><tr><th>Keep</th><th class="num">#</th><th>Title</th><th>Time</th><th>Thumbnail</th><th>Watch</th></tr></thead>
+      <thead><tr><th>Keep</th><th class="num">#</th><th>Title</th><th>Time</th><th>Speed</th><th>Thumbnail</th><th>Watch</th></tr></thead>
       <tbody id="rows"></tbody>
     </table></div>
   </section>
@@ -519,36 +536,157 @@ function noteEditor(c) {
   render();
   return wrap;
 }
+const SPEEDS = [0.5, 0.75, 1, 1.25, 1.5, 2, 3, 4, 6, 8];
+const SCISSORS = '<svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true" focusable="false">'
+  + '<path fill="currentColor" d="M9.64 7.64A4 4 0 1 0 6 10c.59 0 1.14-.13 1.64-.36L10 12l-2.36 2.36A4 4 0 1 0 9.64 16.36'
+  + 'L12 14l7 7h3v-1L9.64 7.64zM6 8a2 2 0 1 1 0-4 2 2 0 0 1 0 4zm0 12a2 2 0 1 1 0-4 2 2 0 0 1 0 4zm6-7.5a.5.5 0 1 1 0-1'
+  + ' .5.5 0 0 1 0 1zM19 3l-6 6 2 2 7-7V3h-3z"/></svg>';
+const thumbName = c => c.thumb || "chapter_" + String(c.id).padStart(2, "0") + ".jpg";
+function speedControl(c) {
+  if (MODE !== "serve") return el("span", {class: "speed-text"}, c.speed ? c.speed + "x" : "Auto");
+  const sel = el("select", {class: "speed-sel", "aria-label": "Speed of chapter " + c.id});
+  sel.append(el("option", {value: ""}, "Auto"));
+  for (const v of SPEEDS) sel.append(el("option", {value: String(v)}, v + "x"));
+  if (c.speed && !SPEEDS.includes(c.speed)) sel.append(el("option", {value: String(c.speed)}, c.speed + "x"));
+  sel.value = c.speed ? String(c.speed) : "";
+  sel.onchange = () => { c.speed = sel.value ? parseFloat(sel.value) : null; changed(); };
+  return sel;
+}
 function renderRows() {
   const tbody = $("rows");
   tbody.replaceChildren();
   for (const c of DATA.chapters) {
-    const id2 = String(c.id).padStart(2, "0");
     const keep = el("input", {type: "checkbox", "aria-label": "Keep chapter " + c.id});
     keep.checked = c.keep;
     keep.disabled = MODE !== "serve";
-    const word = el("span", {}, c.keep ? "Kept" : "Dropped");
-    keep.onchange = () => {
-      c.keep = keep.checked; word.textContent = c.keep ? "Kept" : "Dropped";
-      tr.classList.toggle("dropped", !c.keep); changed();
-    };
+    keep.onchange = () => { c.keep = keep.checked; tr.classList.toggle("dropped", !c.keep); changed(); };
     const thumb = el("button", {class: "thumb", type: "button", "aria-label": "Enlarge chapter " + c.id + " thumbnail"},
-      el("img", {src: THUMB_BASE + "chapter_" + id2 + ".jpg", alt: "Chapter " + c.id + " thumbnail", loading: "lazy"}));
+      el("img", {src: THUMB_BASE + thumbName(c), alt: "Chapter " + c.id + " thumbnail", loading: "lazy"}));
     thumb.onclick = () => openBox(thumb);
     const play = el("button", {class: "btn soft small", type: "button", "aria-label": "Play chapter " + c.id}, "Play");
     play.onclick = () => playChapter(c);
+    const range = el("span", {class: "range"}, fmt(c.start) + "–" + fmt(c.end));
+    const rangeRow = el("span", {class: "range-row"}, range);
+    if (MODE === "serve") {
+      const cut = el("button", {class: "icon-btn small", type: "button", title: "Trim or split",
+        "aria-label": "Trim or split chapter " + c.id});
+      cut.innerHTML = SCISSORS;
+      cut.onclick = () => openTrim(c, cut);
+      rangeRow.append(cut);
+    }
     const tr = el("tr", {id: "ch-" + c.id, class: c.keep ? "" : "dropped"},
-      el("td", {}, el("div", {class: "keepwrap"}, el("label", {class: "switch"}, keep, el("span")), word)),
+      el("td", {}, el("label", {class: "switch"}, keep, el("span"))),
       el("td", {class: "num"}, String(c.id)),
       el("td", {class: "titlecell"}, titleEditor(c), noteEditor(c)),
-      el("td", {}, el("div", {class: "timecell"},
-        el("span", {class: "range"}, fmt(c.start) + "–" + fmt(c.end)),
+      el("td", {}, el("div", {class: "timecell"}, rangeRow,
         el("span", {class: "meta"}, el("span", {class: "len"}, c.length),
           el("span", {class: "badge" + (c.idle_pct >= 60 ? " high" : "")}, c.idle_pct + "% idle")))),
+      el("td", {}, speedControl(c)),
       el("td", {}, thumb),
       el("td", {}, play));
     tbody.append(tr);
   }
+}
+
+// ---------- trim and split ----------
+let trimPop = null;
+function closeTrim() {
+  if (!trimPop) return;
+  trimPop.cleanup();
+  trimPop.node.remove();
+  const back = trimPop.anchor; trimPop = null;
+  if (back && document.body.contains(back)) back.focus();
+}
+function preciseTime(t) {
+  const m = Math.floor(t / 60), sec = t - m * 60;
+  return m + ":" + (sec < 10 ? "0" : "") + sec.toFixed(1);
+}
+function openTrim(c, anchor) {
+  closeTrim();
+  const i = DATA.chapters.indexOf(c);
+  const lo = i > 0 ? DATA.chapters[i - 1].end : 0;
+  const hi = i < DATA.chapters.length - 1 ? DATA.chapters[i + 1].start : DATA.duration;
+  const pt = player.currentTime || 0;
+  if (!(pt > c.start && pt < c.end)) { stopAt = null; player.pause(); player.currentTime = c.start; }
+  const field = (label, id, value) => {
+    const input = el("input", {class: "note", id, type: "text", inputmode: "decimal", value: preciseTime(value),
+      "aria-label": label + " of chapter " + c.id});
+    const use = el("button", {class: "btn ghost small", type: "button", title: "Use the Source player's time"}, "Player time");
+    use.onclick = () => { input.value = preciseTime(player.currentTime || 0); input.focus(); };
+    return [el("div", {class: "trim-field"}, el("label", {for: id}, label), input, use), input];
+  };
+  const [startRow, startIn] = field("Start", "trim-start", c.start);
+  const [endRow, endIn] = field("End", "trim-end", c.end);
+  const mid = pt > c.start + 0.5 && pt < c.end - 0.5 ? pt : (c.start + c.end) / 2;
+  const [splitRow, splitIn] = field("Split at", "trim-split", mid);
+  const msg = el("p", {class: "pop-hint", "aria-live": "polite"},
+    "Move the Source player to a frame, then press Player time. Allowed: " + preciseTime(lo) + " to " + preciseTime(hi) + ".");
+  const apply = el("button", {class: "btn primary small", type: "button"}, "Apply trim");
+  const split = el("button", {class: "btn soft small", type: "button"}, "Split here");
+  const cancel = el("button", {class: "btn ghost small", type: "button"}, "Cancel");
+  const fail = text => { msg.textContent = text; msg.classList.add("error"); };
+  apply.onclick = () => {
+    const s0 = parseTime(startIn.value), e0 = parseTime(endIn.value);
+    if (!(s0 >= 0) || !(e0 > 0)) return fail("Write times like 1:23.5.");
+    if (s0 < lo - 0.001 || e0 > hi + 0.001) return fail("Stay between " + preciseTime(lo) + " and " + preciseTime(hi) + ".");
+    if (e0 - s0 < 0.5) return fail("The chapter must last at least 0.5 s.");
+    c.start = Math.round(s0 * 1000) / 1000; c.end = Math.round(e0 * 1000) / 1000;
+    closeTrim(); saveStructure();
+  };
+  split.onclick = () => {
+    const t = parseTime(splitIn.value);
+    if (!(t > c.start + 0.5 && t < c.end - 0.5)) return fail("Split inside the chapter, at least 0.5 s from each end.");
+    const second = {...c, start: Math.round(t * 1000) / 1000, thumb: null, note: ""};
+    c.end = second.start;
+    DATA.chapters.splice(i + 1, 0, second);
+    closeTrim(); saveStructure();
+  };
+  cancel.onclick = closeTrim;
+  const node = el("div", {class: "pop trim-pop", role: "dialog", "aria-label": "Trim or split chapter " + c.id},
+    el("p", {class: "pop-title"}, "Chapter " + c.id + (c.title ? " · " + c.title : "")),
+    startRow, endRow, el("div", {class: "pop-actions"}, apply, cancel),
+    el("hr"), splitRow, el("div", {class: "pop-actions"}, split), msg);
+  document.body.append(node);
+  const place = () => {
+    const r = anchor.getBoundingClientRect(), w = node.offsetWidth, h = node.offsetHeight;
+    node.style.left = Math.max(8, Math.min(r.left - 8, window.innerWidth - w - 8)) + "px";
+    node.style.top = (r.bottom + 6 + h > window.innerHeight ? Math.max(8, r.top - 6 - h) : r.bottom + 6) + "px";
+  };
+  place();
+  const onKey = e => { if (e.key === "Escape") { e.preventDefault(); closeTrim(); } };
+  const onDown = e => { if (!node.contains(e.target) && e.target !== anchor && !$("player").contains(e.target)
+    && !e.target.closest(".side")) closeTrim(); };
+  node.addEventListener("keydown", onKey);
+  document.addEventListener("mousedown", onDown, true);
+  window.addEventListener("scroll", place, true);
+  window.addEventListener("resize", place);
+  trimPop = {node, anchor, cleanup() {
+    document.removeEventListener("mousedown", onDown, true);
+    window.removeEventListener("scroll", place, true);
+    window.removeEventListener("resize", place);
+  }};
+  startIn.focus(); startIn.select();
+}
+function saveStructure() {
+  clearTimeout(saveTimer);
+  saving = saving.then(async () => {
+    $("save-status").textContent = "Saving…";
+    const body = {replace: true, chapters: DATA.chapters.map(c => ({start: c.start, end: c.end, keep: c.keep,
+      title: c.title || "", note: c.note || "", speed: c.speed || null, thumb: c.thumb || null}))};
+    try {
+      const r = await fetch("/api/chapters", {method: "PUT", headers: {"Content-Type": "application/json"}, body: JSON.stringify(body)});
+      const j = await r.json();
+      if (!r.ok) throw new Error(j.error || r.status);
+      DATA = j;
+      $("save-status").textContent = "Saved to chapters.json";
+    } catch (e) {
+      DATA = await (await fetch("/api/chapters")).json();
+      $("save-status").innerHTML = "";
+      $("save-status").append(el("span", {class: "error"}, "Not saved: " + e.message));
+    }
+    renderRows();
+    updateEstimate();
+  });
 }
 
 // ---------- player ----------
@@ -600,43 +738,63 @@ function updateEstimate() {
   const target = parseTime(s.target);
   if (!kept.length) { est.innerHTML = '<span class="error">Every chapter is dropped. Keep at least one.</span>'; $("render").disabled = true; return; }
   if (!(target > 0)) { est.innerHTML = '<span class="error">Write the final length like 5:00 or 300.</span>'; $("render").disabled = true; return; }
-  const content = plan.content, speed = plan.speed;
-  const warn = plan.capped ? '<span class="note-warn">Needs ' + plan.needed.toFixed(1) + "x, capped at " + speed + "x. Drop more chapters to reach the target.</span>" : "";
-  est.innerHTML = "Kept <b>" + fmt(keptSecs) + "</b> → after idle cuts <b>" + fmt(content)
-    + "</b> → speed <b>" + speed.toFixed(2) + "x</b> → final about <b>" + fmt(content / speed) + "</b>" + warn;
+  const speed = plan.speed;
+  const warn = plan.capped ? '<span class="note-warn">' + (isFinite(plan.needed) ? "Needs " + plan.needed.toFixed(1) + "x, capped" : "Chapters with their own speed already fill the target; auto parts capped")
+    + " at " + speed + "x. Drop chapters or lower fixed speeds to reach the target.</span>" : "";
+  const fixed = DATA.chapters.filter(c => c.keep && c.speed).length;
+  est.innerHTML = "Kept <b>" + fmt(keptSecs) + "</b> → after idle cuts <b>" + fmt(plan.content)
+    + "</b> → " + (plan.autoContent > 0 ? "auto speed <b>" + speed.toFixed(2) + "x</b>" : "no auto chapters")
+    + (fixed ? " (" + fixed + " with their own speed)" : "")
+    + " → final about <b>" + fmt(plan.final) + "</b>" + warn;
   $("render").disabled = jobRunning;
 }
 
 // ---------- timeline ----------
 const finalV = $("final");
-let plan = {segs: [], content: 0, speed: 1, final: 0, capped: false, needed: 1};
+// plan.segs: {s, e, sp, off, ch}; off = where the segment starts in the output (seconds)
+let plan = {segs: [], content: 0, autoContent: 0, speed: 1, final: 0, capped: false, needed: 1};
 function computePlan() {
-  const s = settings();
-  const kept = DATA.chapters.filter(c => c.keep).map(c => [c.start, c.end]);
-  const segs = s.keep_idle ? kept.map(x => x.slice()) : subtract(kept, DATA.idle || [], isNaN(s.pad) ? 0.5 : s.pad);
-  const content = segs.reduce((a, [x, y]) => a + y - x, 0);
-  const target = parseTime(s.target);
-  const needed = target > 0 ? Math.max(1, content / target) : 1;
-  const cap = isNaN(s.max_speed) ? 4 : s.max_speed;
+  const st = settings(), pad = isNaN(st.pad) ? 0.5 : st.pad;
+  const pieces = [];
+  for (const c of DATA.chapters) {
+    if (!c.keep) continue;
+    const r = [[c.start, c.end]];
+    for (const [a, b] of (st.keep_idle ? r : subtract(r, DATA.idle || [], pad))) pieces.push({s: a, e: b, ch: c});
+  }
+  const fixedOut = pieces.reduce((a, p) => a + (p.ch.speed ? (p.e - p.s) / p.ch.speed : 0), 0);
+  const autoContent = pieces.reduce((a, p) => a + (p.ch.speed ? 0 : p.e - p.s), 0);
+  const target = parseTime(st.target), cap = isNaN(st.max_speed) ? 4 : st.max_speed;
+  let needed = 1;
+  if (autoContent > 0 && target > 0) {
+    const room = target - fixedOut;
+    needed = room > 0 ? Math.max(1, autoContent / room) : Infinity;
+  }
   const speed = Math.min(needed, cap);
-  plan = {segs, content, speed, final: content / speed, capped: needed > cap, needed, kept};
+  let off = 0;
+  const segs = pieces.map(p => {
+    const sp = p.ch.speed || speed, seg = {s: p.s, e: p.e, sp, off, ch: p.ch};
+    off += (p.e - p.s) / sp;
+    return seg;
+  });
+  const content = pieces.reduce((a, p) => a + p.e - p.s, 0);
+  plan = {segs, content, autoContent, speed, final: off, capped: needed > cap, needed};
+  for (const sel of document.querySelectorAll(".speed-sel"))
+    sel.options[0].textContent = "Auto · " + speed.toFixed(2) + "x";
   return plan;
 }
 const chapterAt = t => DATA.chapters.find(c => t >= c.start && t < c.end);
-// source seconds <-> seconds of kept content (before speed-up)
-function srcToEdit(t) {
-  let acc = 0;
-  for (const [s, e] of plan.segs) { if (t < s) return acc; if (t <= e) return acc + (t - s); acc += e - s; }
-  return acc;
+function srcToOut(t) {
+  for (const g of plan.segs) { if (t < g.s) return g.off; if (t <= g.e) return g.off + (t - g.s) / g.sp; }
+  return plan.final;
 }
-function editToSrc(x) {
-  let acc = 0;
-  for (const [s, e] of plan.segs) { if (x <= acc + (e - s)) return s + (x - acc); acc += e - s; }
-  return plan.segs.length ? plan.segs[plan.segs.length - 1][1] : 0;
+function outToSrc(o) {
+  for (const g of plan.segs) { const len = (g.e - g.s) / g.sp; if (o <= g.off + len) return g.s + Math.max(0, o - g.off) * g.sp; }
+  return plan.segs.length ? plan.segs[plan.segs.length - 1].e : 0;
 }
+function segAt(t) { return plan.segs.find(g => t >= g.s - 0.05 && t < g.e - 0.03); }
 function snapForward(t) {
-  for (const [s, e] of plan.segs) if (t < e) return Math.max(t, s);
-  return plan.segs.length ? plan.segs[plan.segs.length - 1][1] : t;
+  for (const g of plan.segs) if (t < g.e) return Math.max(t, g.s);
+  return plan.segs.length ? plan.segs[plan.segs.length - 1].e : t;
 }
 function pct(x, total) { return (total > 0 ? 100 * x / total : 0) + "%"; }
 function renderTimeline() {
@@ -657,14 +815,12 @@ function renderTimeline() {
   o.setAttribute("aria-valuemax", String(Math.round(D)));
   ed.replaceChildren();
   const inner = el("div", {class: "edit-inner", id: "edit-inner"});
-  inner.style.width = plan.content > 0 ? Math.max(0.5, 100 * plan.final / D) + "%" : "0";
-  let acc = 0;
-  for (const [s, e] of plan.segs) {
-    const ch = chapterAt(s);
-    const b = el("div", {class: "seg kept" + (ch && ch.id % 2 === 0 ? " alt" : ""),
-      title: ch ? "Chapter " + ch.id + (ch.title ? " · " + ch.title : "") : ""});
-    b.style.left = pct(acc, plan.content); b.style.width = pct(e - s, plan.content);
-    inner.append(b); acc += e - s;
+  inner.style.width = plan.final > 0 ? Math.min(100, Math.max(0.5, 100 * plan.final / D)) + "%" : "0";
+  for (const g of plan.segs) {
+    const b = el("div", {class: "seg kept" + (g.ch.id % 2 === 0 ? " alt" : "") + (g.ch.speed ? " fixed" : ""),
+      title: "Chapter " + g.ch.id + (g.ch.title ? " · " + g.ch.title : "") + " · " + g.sp.toFixed(2) + "x"});
+    b.style.left = pct(g.off, plan.final); b.style.width = pct((g.e - g.s) / g.sp, plan.final);
+    inner.append(b);
   }
   inner.append(el("div", {class: "playhead", id: "ph-edit"}));
   ed.append(inner);
@@ -672,17 +828,17 @@ function renderTimeline() {
   $("fc-seek").max = String(Math.max(0.1, plan.final));
   $("fc-play").disabled = !plan.segs.length;
   $("tl-note").textContent = plan.segs.length
-    ? "Final cut: " + fmt(plan.final) + " of " + fmt(D) + " at " + plan.speed.toFixed(2) + "x" + (plan.capped ? " (capped)" : "")
+    ? "Final cut: " + fmt(plan.final) + " of " + fmt(D) + (plan.autoContent > 0 ? ", auto " + plan.speed.toFixed(2) + "x" : "") + (plan.capped ? " (capped)" : "")
     : "Final cut: nothing kept";
   applyRate();
   updatePlayhead();
 }
 
 // ---------- final cut player ----------
-const fcOut = () => srcToEdit(finalV.currentTime || 0) / plan.speed;   // seconds of output
+const fcOut = () => srcToOut(finalV.currentTime || 0);   // seconds of output
 function fcSeek(out) {
-  const x = Math.max(0, Math.min(plan.content, out * plan.speed));
-  finalV.currentTime = editToSrc(x);
+  finalV.currentTime = outToSrc(Math.max(0, Math.min(plan.final, out)));
+  applyRate();
   updatePlayhead();
 }
 let fcDragging = false;
@@ -709,10 +865,10 @@ seekBar.addEventListener("input", () => fcSeek(parseFloat(seekBar.value)));
 
 function updatePlayhead() {
   const t = player.currentTime || 0, D = DATA.duration;
-  const x = srcToEdit(finalV.currentTime || 0), out = x / plan.speed;
+  const out = srcToOut(finalV.currentTime || 0);
   const po = $("ph-orig"), pe = $("ph-edit");
   if (po) po.style.left = pct(t, D);
-  if (pe) pe.style.left = pct(x, plan.content);
+  if (pe) pe.style.left = pct(out, plan.final);
   $("time-orig").textContent = fmt(t) + " / " + fmt(D);
   $("time-edit").textContent = fmt(out) + " / " + fmt(plan.final);
   $("fc-time").textContent = fmt(out) + " / " + fmt(plan.final);
@@ -738,7 +894,7 @@ $("track-orig").addEventListener("click", e => {
   seekTo((e.clientX - r.left) / r.width * DATA.duration);
 });
 $("track-edit").addEventListener("click", e => {
-  const inner = $("edit-inner"); if (!inner || !plan.content) return;
+  const inner = $("edit-inner"); if (!inner || !plan.final) return;
   const r = inner.getBoundingClientRect();
   fcSeek((e.clientX - r.left) / r.width * plan.final);
 });
@@ -755,25 +911,29 @@ $("track-edit").addEventListener("keydown", e => {
 });
 
 // ---------- speed ----------
+function userRate() { return parseFloat($("rate").value) || 1; }
 function applyRate() {
-  const user = parseFloat($("rate").value) || 1;
-  const fc = Math.min(16, plan.speed * user);
+  const user = userRate();
   player.defaultPlaybackRate = player.playbackRate = user;
-  finalV.defaultPlaybackRate = finalV.playbackRate = fc;
-  $("rate-eff").textContent = "Source " + user + "x · Final cut " + fc.toFixed(2) + "x";
+  const g = segAt(finalV.currentTime || 0) || plan.segs[0];
+  const fc = Math.min(16, (g ? g.sp : plan.speed) * user);
+  if (Math.abs(finalV.playbackRate - fc) > 0.001) finalV.playbackRate = fc;
+  finalV.defaultPlaybackRate = fc;
+  $("rate-eff").textContent = "Source " + user + "x · Final cut " + fc.toFixed(2) + "x now";
 }
 $("rate").addEventListener("change", applyRate);
 
 // Final cut: jump over dropped chapters and idle stretches while playing.
 function tick() {
   if (!finalV.paused && !finalV.seeking && plan.segs.length) {
-    const t = finalV.currentTime;
-    let inside = false, next = null;
-    for (const [s, e] of plan.segs) {
-      if (t >= s - 0.05 && t < e - 0.03) { inside = true; break; }
-      if (s > t) { next = s; break; }
+    const t = finalV.currentTime, g = segAt(t);
+    if (g) {
+      const want = Math.min(16, g.sp * userRate());
+      if (Math.abs(finalV.playbackRate - want) > 0.001) { finalV.playbackRate = want; applyRate(); }
+    } else {
+      const next = plan.segs.find(x => x.s > t);
+      if (!next) finalV.pause(); else finalV.currentTime = next.s;
     }
-    if (!inside) { if (next === null) finalV.pause(); else finalV.currentTime = next; }
   }
   updatePlayhead();
   requestAnimationFrame(tick);
@@ -792,7 +952,7 @@ function save() {
   clearTimeout(saveTimer);
   saving = saving.then(async () => {
     $("save-status").textContent = "Saving…";
-    const body = {chapters: DATA.chapters.map(c => ({id: c.id, title: c.title || "", keep: c.keep, note: c.note || ""}))};
+    const body = {chapters: DATA.chapters.map(c => ({id: c.id, title: c.title || "", keep: c.keep, note: c.note || "", speed: c.speed || null}))};
     const s = settings();
     if (parseTime(s.target) > 0) body.settings = s;
     try {
@@ -866,6 +1026,7 @@ async function boot() {
   document.querySelectorAll(MODE === "serve" ? ".static-only" : ".serve-only")
     .forEach(n => n.classList.add("hidden"));
   if (MODE === "serve") DATA = await (await fetch("/api/chapters")).json();
+  for (const c of DATA.chapters) c.thumb = thumbName(c);
   const name = DATA.video.split("/").pop();
   document.title = "vidcut · " + name;
   $("title").textContent = name;

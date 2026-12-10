@@ -139,6 +139,7 @@ def cmd_analyze(args):
              "-i", str(video), "-frames:v", "1", "-vf", "scale=480:-2", str(thumb)])
         idle_secs = overlap(s, e, idle)
         chapters.append({
+            "thumb": thumb.name,
             "id": cid,
             "start": round(s, 2),
             "end": round(e, 2),
@@ -194,6 +195,32 @@ def subtract(segments, spans, pad):
     return result
 
 
+def plan_cut(chapters, idle, pad, keep_idle, target, max_speed):
+    """Kept segments as (start, end, speed).
+
+    A chapter with its own "speed" keeps it. The rest share one auto speed,
+    at least 1x and at most max_speed, picked so the output fits target.
+    Returns (segments, auto_speed, needed_speed, final_seconds).
+    """
+    pieces = []
+    for c in chapters:
+        if not c["keep"]:
+            continue
+        rng = [(c["start"], c["end"])]
+        for s, e in (rng if keep_idle else subtract(rng, idle, pad)):
+            pieces.append((s, e, c.get("speed") or None))
+    fixed_out = sum((e - s) / sp for s, e, sp in pieces if sp)
+    auto_content = sum(e - s for s, e, sp in pieces if not sp)
+    needed = 1.0
+    if auto_content > 0:
+        room = target - fixed_out
+        needed = max(1.0, auto_content / room) if room > 0 else float("inf")
+    auto = min(needed, max_speed)
+    segs = [(s, e, sp or auto) for s, e, sp in pieces]
+    final = sum((e - s) / sp for s, e, sp in segs)
+    return segs, auto, needed, final
+
+
 def cmd_render(args):
     video = Path(args.video)
     out = work_dir(video)
@@ -203,29 +230,31 @@ def cmd_render(args):
     data = json.loads(cfile.read_text())
 
     drop = {int(x) for x in args.drop.split(",") if x.strip()} if args.drop else set()
-    kept = [(c["start"], c["end"]) for c in data["chapters"]
-            if c["keep"] and c["id"] not in drop]
-    if not kept:
+    chapters = [c for c in data["chapters"] if c["keep"] and c["id"] not in drop]
+    if not chapters:
         sys.exit("Every chapter is dropped, nothing to render.")
 
-    segments = kept if args.keep_idle else subtract(kept, data["idle"], args.pad)
-    content = sum(e - s for s, e in segments)
-    target = parse_time(args.target)
-    speed = max(1.0, content / target)
-    if speed > args.max_speed:
-        print(f"Warning: needs {speed:.1f}x to fit, capped at {args.max_speed}x. "
+    segs, speed, needed, final = plan_cut(chapters, data["idle"], args.pad, args.keep_idle,
+                                          parse_time(args.target), args.max_speed)
+    content = sum(e - s for s, e, _ in segs)
+    if needed > args.max_speed:
+        print(f"Warning: needs {needed:.1f}x to fit, capped at {args.max_speed}x. "
               "Drop more chapters to reach the target.")
-        speed = args.max_speed
-
+    fixed = sum(1 for c in chapters if c.get("speed"))
+    extra = f" ({fixed} chapter{'' if fixed == 1 else 's'} with their own speed)" if fixed else ""
     print(f"Original {fmt(data['duration'])}, after cuts {fmt(content)}, "
-          f"speed {speed:.2f}x, final about {fmt(content / speed)}.")
+          f"speed {speed:.2f}x{extra}, final about {fmt(final)}.")
 
-    # One pass, low memory: keep frames inside the segments, renumber them,
-    # and drop frames to speed up instead of re-timing every segment.
-    keep = "+".join(f"between(t,{s:.3f},{e:.3f})" for s, e in segments)
-    src_fps = args.fps * speed
-    graph = (f"[0:v]fps={src_fps:.4f},select='{keep}',"
-             f"setpts=N/({src_fps:.4f}*TB)/{speed:.4f},fps={args.fps}[out]")
+    # One pass: keep frames inside the segments, give each frame its output
+    # time (segment offset + time into segment / segment speed), then resample
+    # to a constant frame rate, which drops or repeats frames as needed.
+    keep = "+".join(f"gte(t,{s:.3f})*lt(t,{e:.3f})" for s, e, _ in segs)
+    terms, off = [], 0.0
+    for s, e, sp in segs:
+        terms.append(f"gte(T,{s:.3f})*lt(T,{e:.3f})*({off:.4f}+(T-{s:.3f})/{sp:.4f})")
+        off += (e - s) / sp
+    graph = (f"[0:v]select='{keep}',setpts='({'+'.join(terms)})/TB',"
+             f"fps={args.fps}[out]")
 
     script = out / "filter.txt"
     script.write_text(graph)

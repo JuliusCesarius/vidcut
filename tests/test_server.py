@@ -126,3 +126,45 @@ def test_save_title(server):
     assert app.load()["chapters"][0]["title"] == "Intro"
     status, _, _ = request(port, "PUT", "/api/chapters", {"chapters": [{"id": 1, "title": "x" * 121}]})
     assert status == 400
+
+
+def test_save_speed(server):
+    port, app = server
+    put = lambda body: request(port, "PUT", "/api/chapters", body)[0]
+    assert put({"chapters": [{"id": 1, "speed": 2}]}) == 200
+    assert app.load()["chapters"][0]["speed"] == 2.0
+    assert put({"chapters": [{"id": 1, "speed": None}]}) == 200
+    assert app.load()["chapters"][0]["speed"] is None
+    assert put({"chapters": [{"id": 1, "speed": 40}]}) == 400
+    assert put({"chapters": [{"id": 1, "speed": "fast"}]}) == 400
+
+
+def test_replace_splits_and_trims(server, monkeypatch):
+    port, app = server
+    made = []
+    monkeypatch.setattr("vidcut.server.make_thumb", lambda video, t, dest: made.append(round(t, 1)))
+    body = {"replace": True, "chapters": [
+        {"start": 0.0, "end": 12.0, "keep": True, "title": "A", "note": "", "speed": None, "thumb": "chapter_01.jpg"},
+        {"start": 12.0, "end": 30.0, "keep": False, "title": "A", "note": "", "speed": 2, "thumb": None},
+        {"start": 35.0, "end": 60.0, "keep": True, "title": "B", "note": "", "speed": None, "thumb": "chapter_02.jpg"}]}
+    status, _, raw = request(port, "PUT", "/api/chapters", body)
+    assert status == 200
+    ch = app.load()["chapters"]
+    assert [c["id"] for c in ch] == [1, 2, 3]
+    assert ch[1]["thumb"].startswith("cut_") and made == [21.0, 47.5]  # chapter_02.jpg is missing in the fixture
+    assert ch[2]["length"] == "0:25" and ch[2]["idle_pct"] == 20
+    assert ch[0]["thumb"] == "chapter_01.jpg"
+
+
+@pytest.mark.parametrize("chapters", [
+    [{"start": 0, "end": 40}, {"start": 30, "end": 60}],     # overlap
+    [{"start": 10, "end": 5}],                                # backwards
+    [{"start": 0, "end": 70}],                                # past the end
+    [],                                                       # empty
+    [{"start": 0, "end": 10, "thumb": "../x.jpg"}],           # bad thumb
+])
+def test_replace_rejects_bad_structure(server, chapters):
+    port, app = server
+    status, _, _ = request(port, "PUT", "/api/chapters", {"replace": True, "chapters": chapters})
+    assert status == 400
+    assert len(app.load()["chapters"]) == 2

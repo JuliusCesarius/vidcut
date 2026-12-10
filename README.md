@@ -42,9 +42,17 @@ pip install -e .
    ```
 
    Opens a local editor at `http://127.0.0.1:8765/`. Play any chapter, keep or
-   drop it, add notes, set the final length and press **Render video**. Edits
-   save to `chapters.json` as you go; the result plays in the page. The server
-   listens on 127.0.0.1 only. Ctrl+C stops it.
+   drop it, add titles and notes, set the final length and press
+   **Render video**. Edits save to `chapters.json` as you go; the result plays
+   in the page. The server listens on 127.0.0.1 only. Ctrl+C stops it.
+
+   - **Final cut preview** plays only what the render will keep, at its speeds,
+     without rendering anything.
+   - **Speed** per chapter: leave it on Auto, or fix it (0.5x to 8x). Auto
+     chapters share one speed so the output fits the final length.
+   - **Trim and split** (scissors next to each time range): set a chapter's
+     start or end, or split it in two, typing a time or taking it from the
+     Source player. Parts left between chapters are cut.
 
 The editor and `preview.html` use the
 [DashOne Design System](https://claude.ai/artifact/5vVd2f4uhSKt4Nh9Ancpkp).

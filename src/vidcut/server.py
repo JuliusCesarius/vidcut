@@ -5,6 +5,7 @@ mark chapters to keep or drop, add notes, and start a render. Edits are saved
 to chapters.json; renders run `vidcut render` in a subprocess.
 """
 import json
+from vidcut.cli import fmt, overlap
 import mimetypes
 import os
 import re
@@ -22,7 +23,7 @@ MAX_BODY = 1_000_000
 MAX_NOTE = 500
 MAX_TITLE = 120
 LOCAL_HOSTS = {"127.0.0.1", "localhost"}
-THUMB_RE = re.compile(r"^chapter_\d{2,3}\.jpg$")
+THUMB_RE = re.compile(r"^(chapter_\d{2,3}|cut_\d{1,9})\.jpg$")
 
 
 class BadRequest(Exception):
@@ -80,6 +81,11 @@ def clean_settings(raw):
     return s
 
 
+def make_thumb(video, t, dest):
+    subprocess.run(["ffmpeg", "-nostdin", "-y", "-v", "error", "-ss", f"{t:.2f}", "-i", str(video),
+                    "-frames:v", "1", "-vf", "scale=480:-2", str(dest)], check=False)
+
+
 class App:
     def __init__(self, video, out):
         self.video = Path(video).resolve()
@@ -95,30 +101,98 @@ class App:
     def save_edits(self, payload):
         if not isinstance(payload, dict):
             raise BadRequest("Body must be a JSON object.")
+        if payload.get("replace"):
+            return self.replace_chapters(payload)
         with self.lock:
             data = self.load()
-            by_id = {c["id"]: c for c in data["chapters"]}
-            for item in payload.get("chapters", []):
-                c = by_id.get(item.get("id")) if isinstance(item, dict) else None
-                if c is None:
-                    raise BadRequest(f"Unknown chapter: {item!r}")
-                if "keep" in item:
-                    if not isinstance(item["keep"], bool):
-                        raise BadRequest("keep must be true or false.")
-                    c["keep"] = item["keep"]
-                if "title" in item:
-                    if not isinstance(item["title"], str) or len(item["title"]) > MAX_TITLE:
-                        raise BadRequest(f"title must be text up to {MAX_TITLE} characters.")
-                    c["title"] = item["title"].strip()
-                if "note" in item:
-                    if not isinstance(item["note"], str) or len(item["note"]) > MAX_NOTE:
-                        raise BadRequest(f"note must be text up to {MAX_NOTE} characters.")
-                    c["note"] = item["note"]
+            self._apply(data, payload)
             if "settings" in payload:
                 data["settings"] = clean_settings(payload["settings"])
-            tmp = self.cfile.with_suffix(".json.tmp")
-            tmp.write_text(json.dumps(data, indent=2))
-            tmp.replace(self.cfile)
+            self._write(data)
+            return data
+
+    def _write(self, data):
+        tmp = self.cfile.with_suffix(".json.tmp")
+        tmp.write_text(json.dumps(data, indent=2))
+        tmp.replace(self.cfile)
+
+    @staticmethod
+    def _apply(data, payload):
+        by_id = {c["id"]: c for c in data["chapters"]}
+        for item in payload.get("chapters", []):
+            c = by_id.get(item.get("id")) if isinstance(item, dict) else None
+            if c is None:
+                raise BadRequest(f"Unknown chapter: {item!r}")
+            if "keep" in item:
+                if not isinstance(item["keep"], bool):
+                    raise BadRequest("keep must be true or false.")
+                c["keep"] = item["keep"]
+            if "title" in item:
+                if not isinstance(item["title"], str) or len(item["title"]) > MAX_TITLE:
+                    raise BadRequest(f"title must be text up to {MAX_TITLE} characters.")
+                c["title"] = item["title"].strip()
+            if "speed" in item:
+                sp = item["speed"]
+                if sp is not None and (isinstance(sp, bool) or not isinstance(sp, (int, float))
+                                       or not 0.25 <= sp <= 16):
+                    raise BadRequest("speed must be empty (auto) or between 0.25 and 16.")
+                c["speed"] = float(sp) if sp is not None else None
+            if "note" in item:
+                if not isinstance(item["note"], str) or len(item["note"]) > MAX_NOTE:
+                    raise BadRequest(f"note must be text up to {MAX_NOTE} characters.")
+                c["note"] = item["note"]
+
+    def replace_chapters(self, payload):
+        """Swap in a new chapter list (after a trim or split). Chapters are
+        renumbered by start time; new ones get a thumbnail."""
+        items = payload.get("chapters")
+        if not isinstance(items, list) or not items:
+            raise BadRequest("chapters must be a non-empty list.")
+        with self.lock:
+            data = self.load()
+            dur = float(data["duration"])
+            rows = []
+            for it in items:
+                if not isinstance(it, dict):
+                    raise BadRequest("Each chapter must be an object.")
+                try:
+                    s, e = float(it["start"]), float(it["end"])
+                except (KeyError, TypeError, ValueError):
+                    raise BadRequest("start and end must be numbers.")
+                if not (0 <= s and e <= dur + 0.05 and e - s >= 0.5):
+                    raise BadRequest("Each chapter needs 0 <= start < end <= video length, 0.5 s or longer.")
+                thumb = it.get("thumb")
+                if thumb is not None and (not isinstance(thumb, str) or not THUMB_RE.match(thumb)):
+                    raise BadRequest("Bad thumbnail name.")
+                rows.append({"start": round(s, 3), "end": round(min(e, dur), 3),
+                             "keep": it.get("keep", True), "title": it.get("title", ""),
+                             "note": it.get("note", ""), "speed": it.get("speed"), "thumb": thumb})
+            rows.sort(key=lambda r: r["start"])
+            for a, b in zip(rows, rows[1:]):
+                if b["start"] < a["end"] - 0.001:
+                    raise BadRequest("Chapters can't overlap.")
+            # reuse the per-field checks
+            probe = {"chapters": [{"id": i, **{k: r[k] for k in ("keep", "title", "note", "speed")}}
+                                  for i, r in enumerate(rows)]}
+            check = {"chapters": [{"id": i} for i in range(len(rows))]}
+            self._apply(check, probe)
+            thumbs = self.out / "thumbs"
+            chapters = []
+            for i, r in enumerate(rows, 1):
+                if not r["thumb"] or not (thumbs / r["thumb"]).exists():
+                    mid = (r["start"] + r["end"]) / 2
+                    name = f"cut_{int(round(mid * 1000))}.jpg"
+                    if not (thumbs / name).exists():
+                        make_thumb(self.video, mid, thumbs / name)
+                    r["thumb"] = name
+                length = r["end"] - r["start"]
+                idle = overlap(r["start"], r["end"], data.get("idle", []))
+                chapters.append({"id": i, "start": r["start"], "end": r["end"], "length": fmt(length),
+                                 "idle_pct": round(100 * idle / length), "keep": r["keep"],
+                                 "title": r["title"].strip(), "note": r["note"], "speed": r["speed"],
+                                 "thumb": r["thumb"]})
+            data["chapters"] = chapters
+            self._write(data)
             return data
 
     def job_status(self):
