@@ -124,9 +124,42 @@ input.note,.field input[type=text],.field input[type=number]{min-height:var(--hi
 input.note:focus,.field input:focus{border-color:var(--focus-ring);
   box-shadow:0 0 0 1px var(--focus-ring),var(--shadow-focus)}
 input.note{width:100%;min-width:160px}
-input.note.title{min-width:220px;color:var(--void);font-weight:500}
-.title-text{color:var(--void);font-weight:500;font-size:14px}
-tr.dropped .title-text,tr.dropped input.note.title{color:var(--ash)}
+input.note.title{min-width:0;width:100%;color:var(--void);font-weight:500}
+td.titlecell{width:280px;max-width:280px}
+.title-wrap{display:flex;align-items:center;gap:var(--step-1);min-width:0;max-width:280px}
+.title-text{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;
+  color:var(--void);font-weight:500;font-size:14px}
+.title-text.empty{color:var(--ash);font-weight:400}
+tr.dropped .title-text{color:var(--ash)}
+.icon-btn{flex:none;display:inline-flex;align-items:center;justify-content:center;width:36px;height:36px;
+  padding:0;border:0;border-radius:var(--radius-pill);background:transparent;color:var(--pine);cursor:pointer;
+  transition:background var(--dur-base) var(--ease-std)}
+.icon-btn:hover{background:var(--warm);color:var(--void)}
+@media (pointer:coarse){.icon-btn{width:var(--hit);height:var(--hit)}}
+.note-wrap{position:relative;display:flex;align-items:center;gap:var(--step-1);min-width:0;
+  max-width:280px;margin-top:2px}
+.note-text{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;
+  color:var(--ash);font-size:13px}
+.icon-btn.small{width:28px;height:28px}
+.icon-btn.small svg{width:15px;height:15px}
+@media (pointer:coarse){.icon-btn.small{width:var(--hit);height:var(--hit)}}
+.link-cta{display:inline-flex;align-items:center;gap:4px;min-height:28px;padding:0 var(--step-2) 0 4px;
+  margin-left:-4px;border:0;border-radius:var(--radius-pill);background:transparent;color:var(--blue-deep);
+  font-size:13px;font-weight:500;cursor:pointer;transition:background var(--dur-base) var(--ease-std)}
+.link-cta:hover{background:var(--grape-ice)}
+@media (pointer:coarse){.link-cta{min-height:var(--hit)}}
+.pop{position:fixed;z-index:50;width:340px;max-width:calc(100vw - 16px);
+  padding:var(--step-3);background:var(--card);border-radius:var(--radius-xl);box-shadow:0 0 1px 0 rgba(0,0,0,.2),
+  0 0 4px 0 rgba(0,0,0,.02),0 12px 32px 0 rgba(0,0,0,.08)}
+@media (prefers-color-scheme:dark){.pop{box-shadow:0 12px 32px rgba(0,0,0,.5);border:1px solid var(--line)}}
+.pop input.note{width:100%}
+.pop-hint{margin:var(--step-2) 0 0;font-size:12px;color:var(--ash)}
+.timecell{display:flex;flex-direction:column;gap:2px;white-space:nowrap}
+.timecell .range{font-family:var(--font-mono);font-size:13px;color:var(--void)}
+.timecell .meta{display:flex;align-items:center;gap:var(--step-2);font-size:12px;color:var(--pine)}
+.timecell .len{font-family:var(--font-mono)}
+.timecell .badge{min-width:0;padding:0 var(--step-2);font-size:12px}
+tr.dropped .timecell .range{color:var(--ash);text-decoration:line-through}
 @media (max-width:767px){input.note,.field input[type=text],.field input[type=number]{font-size:16px}}
 video{display:block;width:100%;max-height:60vh;background:#000;border-radius:var(--radius-lg)}
 .player-label{font-family:var(--font-mono);font-size:12px;line-height:1.4;color:var(--pine);
@@ -252,9 +285,7 @@ TEMPLATE = r"""<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">
   <section class="card" aria-labelledby="chapters-h">
     <h2 id="chapters-h">Chapters</h2>
     <div class="body tablewrap"><table>
-      <thead><tr><th>Keep</th><th class="num">#</th><th>Title</th><th class="num">Start</th><th class="num">End</th>
-        <th class="num">Length</th><th>Idle</th><th>Thumbnail</th><th>Watch</th>
-        <th class="serve-only">Note</th></tr></thead>
+      <thead><tr><th>Keep</th><th class="num">#</th><th>Title</th><th>Time</th><th>Thumbnail</th><th>Watch</th></tr></thead>
       <tbody id="rows"></tbody>
     </table></div>
   </section>
@@ -359,6 +390,107 @@ function el(tag, attrs, ...kids) {
 }
 
 // ---------- table ----------
+const PENCIL = '<svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true" focusable="false">'
+  + '<path fill="currentColor" d="M3 17.25V21h3.75L17.81 9.94l-3.75-3.75L3 17.25zm17.71-10.21a1 1 0 0 0 0-1.41'
+  + 'l-2.34-2.34a1 1 0 0 0-1.41 0l-1.83 1.83 3.75 3.75 1.83-1.83z"/></svg>';
+function titleEditor(c) {
+  const wrap = el("div", {class: "title-wrap"});
+  const label = el("span", {class: "title-text"});
+  const show = () => {
+    label.textContent = c.title || "Untitled";
+    label.title = c.title || "";
+    label.classList.toggle("empty", !c.title);
+  };
+  show();
+  if (MODE !== "serve") { wrap.append(label); return wrap; }
+  const edit = el("button", {class: "icon-btn", type: "button", title: "Edit title",
+    "aria-label": "Edit title of chapter " + c.id});
+  edit.innerHTML = PENCIL;
+  const start = () => {
+    const input = el("input", {class: "note title", type: "text", maxlength: "120",
+      "aria-label": "Title of chapter " + c.id});
+    input.value = c.title || "";
+    let done = false;
+    const finish = (save, refocus) => {
+      if (done) return;
+      done = true;
+      const v = input.value.trim();
+      if (save && v !== (c.title || "")) { c.title = v; changed(); }
+      wrap.replaceChildren(label, edit);
+      show();
+      if (refocus) edit.focus();
+    };
+    input.onkeydown = e => {
+      if (e.key === "Enter") { e.preventDefault(); finish(true, true); }
+      if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); finish(false, true); }
+    };
+    input.onblur = () => finish(true, false);
+    wrap.replaceChildren(input);
+    input.focus();
+    input.select();
+  };
+  edit.onclick = start;
+  label.ondblclick = start;
+  wrap.append(label, edit);
+  return wrap;
+}
+const PLUS = '<svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true" focusable="false">'
+  + '<path fill="currentColor" d="M11 5h2v6h6v2h-6v6h-2v-6H5v-2h6z"/></svg>';
+function noteEditor(c) {
+  const wrap = el("div", {class: "note-wrap"});
+  const render = () => {
+    wrap.replaceChildren();
+    if (c.note) {
+      const text = el("span", {class: "note-text", title: c.note}, c.note);
+      wrap.append(text);
+      if (MODE === "serve") {
+        const edit = el("button", {class: "icon-btn small", type: "button", title: "Edit note",
+          "aria-label": "Edit note of chapter " + c.id});
+        edit.innerHTML = PENCIL;
+        edit.onclick = () => open(edit);
+        text.ondblclick = () => open(edit);
+        wrap.append(edit);
+      }
+    } else if (MODE === "serve") {
+      const cta = el("button", {class: "link-cta", type: "button",
+        "aria-label": "Add a note to chapter " + c.id});
+      cta.innerHTML = PLUS + "<span>Add note</span>";
+      cta.onclick = () => open(cta);
+      wrap.append(cta);
+    }
+  };
+  const open = () => {
+    const pop = el("div", {class: "pop", role: "dialog", "aria-label": "Note for chapter " + c.id});
+    const input = el("input", {class: "note", type: "text", maxlength: "500", placeholder: "Write a note",
+      "aria-label": "Note for chapter " + c.id});
+    input.value = c.note || "";
+    pop.append(input, el("p", {class: "pop-hint"}, "Enter to save · Esc to cancel"));
+    let done = false;
+    const finish = (save, refocus) => {
+      if (done) return;
+      done = true;
+      const v = input.value.trim();
+      if (save && v !== (c.note || "")) { c.note = v; changed(); }
+      render();
+      if (refocus) { const b = wrap.querySelector("button"); if (b) b.focus(); }
+    };
+    input.onkeydown = e => {
+      if (e.key === "Enter") { e.preventDefault(); finish(true, true); }
+      if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); finish(false, true); }
+    };
+    input.onblur = () => finish(true, false);
+    const onScroll = () => { window.removeEventListener("scroll", onScroll, true); finish(true, false); };
+    window.addEventListener("scroll", onScroll, true);
+    wrap.append(pop);
+    const r = wrap.getBoundingClientRect(), w = Math.min(340, window.innerWidth - 16);
+    pop.style.left = Math.max(8, Math.min(r.left - 8, window.innerWidth - w - 8)) + "px";
+    pop.style.top = (r.bottom + 6 + 90 > window.innerHeight ? r.top - 6 - 90 : r.bottom + 6) + "px";
+    input.focus();
+    input.select();
+  };
+  render();
+  return wrap;
+}
 function renderRows() {
   const tbody = $("rows");
   tbody.replaceChildren();
@@ -377,31 +509,16 @@ function renderRows() {
     thumb.onclick = () => openBox(thumb);
     const play = el("button", {class: "btn soft small", type: "button", "aria-label": "Play chapter " + c.id}, "Play");
     play.onclick = () => playChapter(c);
-    let titleCell;
-    if (MODE === "serve") {
-      const title = el("input", {class: "note title", type: "text", maxlength: "120",
-        placeholder: "Add a title", "aria-label": "Title of chapter " + c.id});
-      title.value = c.title || "";
-      title.oninput = () => { c.title = title.value; changed(); };
-      titleCell = title;
-    } else {
-      titleCell = el("span", {class: "title-text"}, c.title || "Untitled");
-    }
-    const note = el("input", {class: "note", type: "text", maxlength: "500", placeholder: "Add a note",
-      "aria-label": "Note for chapter " + c.id});
-    note.value = c.note || "";
-    note.oninput = () => { c.note = note.value; changed(); };
     const tr = el("tr", {id: "ch-" + c.id, class: c.keep ? "" : "dropped"},
       el("td", {}, el("div", {class: "keepwrap"}, el("label", {class: "switch"}, keep, el("span")), word)),
       el("td", {class: "num"}, String(c.id)),
-      el("td", {}, titleCell),
-      el("td", {class: "num"}, fmt(c.start)),
-      el("td", {class: "num"}, fmt(c.end)),
-      el("td", {class: "num"}, c.length),
-      el("td", {}, el("span", {class: "badge" + (c.idle_pct >= 60 ? " high" : "")}, c.idle_pct + "% idle")),
+      el("td", {class: "titlecell"}, titleEditor(c), noteEditor(c)),
+      el("td", {}, el("div", {class: "timecell"},
+        el("span", {class: "range"}, fmt(c.start) + "–" + fmt(c.end)),
+        el("span", {class: "meta"}, el("span", {class: "len"}, c.length),
+          el("span", {class: "badge" + (c.idle_pct >= 60 ? " high" : "")}, c.idle_pct + "% idle")))),
       el("td", {}, thumb),
-      el("td", {}, play),
-      el("td", {class: "serve-only"}, note));
+      el("td", {}, play));
     tbody.append(tr);
   }
 }
