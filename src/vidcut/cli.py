@@ -161,42 +161,89 @@ def cmd_analyze(args):
     print("Or pass --drop 2,5 to the render step.")
 
 
+PREVIEW_CSS = """
+/* DashOne Daily Brew design system (operator surfaces): dark-first, Daily Brew Blue. */
+:root{
+  --blue-500:#1a5cff; --surface-page:#0a0a0a; --surface-card:#141414; --surface-sunken:#1f1f1f;
+  --chrome:#000000; --text:#f5f7fb; --text-muted:#a3acbf; --border:#262626;
+  --focus-ring:0 0 0 3px rgba(26,92,255,0.40);
+  --font-sans:"Hanken Grotesk",-apple-system,system-ui,sans-serif;
+  --font-display:"Fraunces",Georgia,serif;
+  --font-mono:"JetBrains Mono",ui-monospace,Menlo,monospace;
+  --radius-sm:8px; --radius-lg:16px; --radius-xl:20px; --radius-pill:999px;
+  --shadow-sm:0 2px 8px rgba(20,20,20,0.08);
+  --dur-fast:120ms; --dur-base:200ms; --ease:cubic-bezier(0.4,0,0.2,1);
+}
+*{box-sizing:border-box}
+body{margin:0;background:var(--surface-page);color:var(--text);font-family:var(--font-sans);
+  font-size:15px;line-height:1.5}
+header{background:var(--chrome);border-bottom:1px solid var(--border);padding:20px 32px}
+h1{font-family:var(--font-display);font-weight:600;font-size:24px;margin:0;word-break:break-all}
+header p{margin:4px 0 0;color:var(--text-muted);font-size:14px}
+main{padding:24px 32px}
+.card{background:var(--surface-card);border:1px solid var(--border);border-radius:var(--radius-xl);
+  box-shadow:var(--shadow-sm);overflow:hidden;display:inline-block;max-width:100%}
+table{border-collapse:collapse;font-variant-numeric:tabular-nums}
+th,td{padding:10px 18px;text-align:right;border-bottom:1px solid var(--border);vertical-align:middle}
+th{background:var(--surface-sunken);color:var(--text-muted);font-weight:600;font-size:13px;
+  text-transform:uppercase;letter-spacing:.04em}
+td.num{font-family:var(--font-mono);font-size:14px}
+tr:last-child td{border-bottom:0}
+th:last-child,td:last-child{text-align:center}
+.badge{display:inline-block;min-width:52px;text-align:center;padding:2px 10px;
+  border-radius:var(--radius-pill);font-family:var(--font-mono);font-size:13px;
+  background:var(--surface-sunken);color:var(--text-muted)}
+.badge.high{background:rgba(26,92,255,0.18);color:#8fb0ff}
+.thumb{display:block;margin:auto;padding:0;border:1px solid var(--border);background:none;
+  border-radius:var(--radius-sm);cursor:zoom-in;min-width:44px;min-height:44px;
+  transition:transform var(--dur-fast) var(--ease),box-shadow var(--dur-fast) var(--ease)}
+.thumb img{height:96px;display:block;border-radius:var(--radius-sm)}
+.thumb:hover{box-shadow:0 0 0 1px var(--blue-500)}
+.thumb:active{transform:scale(0.97)}
+button:focus{outline:none} button:focus-visible{box-shadow:var(--focus-ring)}
+#box{position:fixed;inset:0;background:rgba(0,0,0,0.85);display:none;align-items:center;
+  justify-content:center;cursor:zoom-out;z-index:10}
+#box.on{display:flex}
+#box img{max-width:94vw;max-height:94vh;border-radius:var(--radius-lg)}
+#close{position:fixed;top:16px;right:16px;width:44px;height:44px;border-radius:var(--radius-pill);
+  border:1px solid var(--border);background:var(--surface-card);color:var(--text);font-size:22px;
+  cursor:pointer}
+@media (prefers-reduced-motion:reduce){*{transition:none!important}.thumb:active{transform:none}}
+"""
+
+
 def write_preview(out, data):
     from html import escape
     name = escape(Path(data["video"]).name)
     rows = "".join(
-        f"<tr><td>{c['id']}</td><td>{fmt(c['start'])}</td><td>{fmt(c['end'])}</td>"
-        f"<td>{c['length']}</td><td>{c['idle_pct']}%</td>"
-        f"<td><img class='thumb' src='thumbs/chapter_{c['id']:02d}.jpg'"
-        f" alt='Chapter {c['id']}' title='Click to enlarge'></td></tr>"
+        f"<tr><td class='num'>{c['id']}</td><td class='num'>{fmt(c['start'])}</td>"
+        f"<td class='num'>{fmt(c['end'])}</td><td class='num'>{c['length']}</td>"
+        f"<td><span class='badge{' high' if c['idle_pct'] >= 60 else ''}'>{c['idle_pct']}%</span></td>"
+        f"<td><button class='thumb' type='button' aria-label='Enlarge chapter {c['id']}'>"
+        f"<img src='thumbs/chapter_{c['id']:02d}.jpg' alt='Chapter {c['id']} thumbnail'></button></td></tr>"
         for c in data["chapters"])
-    html = f"""<!DOCTYPE html><html><head><meta charset="utf-8">
+    html = f"""<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Chapters of {name}</title>
-<style>
-body{{font-family:-apple-system,system-ui,sans-serif;margin:24px;background:#f6f8fc;color:#0b1b3a}}
-h1{{font-size:20px;margin:0 0 4px}} p{{margin:0 0 16px;color:#4a5878;font-size:14px}}
-table{{border-collapse:collapse;background:#fff;border-radius:12px;overflow:hidden;
-  box-shadow:0 1px 4px #0b1b3a22;font-size:14px;font-variant-numeric:tabular-nums}}
-th,td{{padding:8px 14px;text-align:right;border-bottom:1px solid #e6ebf5;vertical-align:middle}}
-th{{background:#eef2fa;font-weight:600}} tr:last-child td{{border-bottom:0}}
-th:last-child,td:last-child{{text-align:center}}
-.thumb{{height:96px;border-radius:6px;cursor:zoom-in;display:block;margin:auto}}
-#box{{position:fixed;inset:0;background:#000c;display:none;align-items:center;
-  justify-content:center;cursor:zoom-out;z-index:10}}
-#box.on{{display:flex}} #box img{{max-width:95vw;max-height:95vh;border-radius:8px}}
-</style></head><body>
-<h1>Chapters of {name}</h1>
-<p>{len(data["chapters"])} chapters, {fmt(data["duration"])} total. Click a thumbnail to see it full size.</p>
-<table><thead><tr><th>#</th><th>Start</th><th>End</th><th>Length</th><th>Idle</th>
-<th>Thumbnail</th></tr></thead><tbody>{rows}</tbody></table>
-<div id="box"><img alt=""></div>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Fraunces:wght@600&family=Hanken+Grotesk:wght@400;600&family=JetBrains+Mono&display=swap">
+<style>{PREVIEW_CSS}</style></head><body>
+<header><h1>Chapters of {name}</h1>
+<p>{len(data["chapters"])} chapters, {fmt(data["duration"])} total. Click a thumbnail to see it full size.</p></header>
+<main><div class="card"><table><thead><tr><th>#</th><th>Start</th><th>End</th><th>Length</th>
+<th>Idle</th><th>Thumbnail</th></tr></thead><tbody>{rows}</tbody></table></div></main>
+<div id="box" role="dialog" aria-modal="true" aria-label="Full size thumbnail">
+<button id="close" type="button" aria-label="Close">&times;</button><img alt=""></div>
 <script>
-const box = document.getElementById("box"), big = box.querySelector("img");
-document.querySelectorAll(".thumb").forEach(t => t.onclick = () => {{
-  big.src = t.src; big.alt = t.alt; box.classList.add("on"); }});
-box.onclick = () => box.classList.remove("on");
-document.onkeydown = e => {{ if (e.key === "Escape") box.classList.remove("on"); }};
+const box = document.getElementById("box"), big = box.querySelector("img"),
+      close = document.getElementById("close");
+let last = null;
+function hide() {{ box.classList.remove("on"); if (last) last.focus(); }}
+document.querySelectorAll(".thumb").forEach(b => b.onclick = () => {{
+  const img = b.querySelector("img"); big.src = img.src; big.alt = img.alt;
+  last = b; box.classList.add("on"); close.focus(); }});
+box.onclick = hide;
+document.onkeydown = e => {{ if (e.key === "Escape" && box.classList.contains("on")) hide(); }};
 </script></body></html>"""
     (out / "preview.html").write_text(html)
 
