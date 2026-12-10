@@ -18,3 +18,9 @@ venv/
 
 # macOS
 .DS_Store
+
+# local videos to process
+videos/
+
+# local setup script
+setup_repo.sh

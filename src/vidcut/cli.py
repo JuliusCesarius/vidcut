@@ -241,7 +241,7 @@ def cmd_render(args):
     script.write_text(graph)
     dest = Path(args.output) if args.output else video.with_name(f"{video.stem}_short.mp4")
     cmd = ["ffmpeg", "-y", "-v", "error", "-stats", "-i", str(video),
-           "-filter_complex_script", str(script), "-map", "[out]", "-an",
+           "-/filter_complex", str(script), "-map", "[out]", "-an",
            "-c:v", "libx264", "-preset", "veryfast", "-crf", "20",
            "-pix_fmt", "yuv420p", "-movflags", "+faststart", str(dest)]
     if subprocess.run(cmd).returncode != 0:
