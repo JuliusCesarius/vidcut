@@ -162,22 +162,42 @@ def cmd_analyze(args):
 
 
 def write_preview(out, data):
-    cards = "".join(
-        f"<figure><img src='thumbs/chapter_{c['id']:02d}.jpg'>"
-        f"<figcaption><b>#{c['id']}</b> {fmt(c['start'])} to {fmt(c['end'])}"
-        f" ({c['length']}, {c['idle_pct']}% idle)</figcaption></figure>"
+    from html import escape
+    name = escape(Path(data["video"]).name)
+    rows = "".join(
+        f"<tr><td>{c['id']}</td><td>{fmt(c['start'])}</td><td>{fmt(c['end'])}</td>"
+        f"<td>{c['length']}</td><td>{c['idle_pct']}%</td>"
+        f"<td><img class='thumb' src='thumbs/chapter_{c['id']:02d}.jpg'"
+        f" alt='Chapter {c['id']}' title='Click to enlarge'></td></tr>"
         for c in data["chapters"])
     html = f"""<!DOCTYPE html><html><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Chapters of {Path(data['video']).name}</title>
+<title>Chapters of {name}</title>
 <style>
 body{{font-family:-apple-system,system-ui,sans-serif;margin:24px;background:#f6f8fc;color:#0b1b3a}}
-h1{{font-size:20px}} .grid{{display:grid;gap:16px;grid-template-columns:repeat(auto-fill,minmax(260px,1fr))}}
-figure{{margin:0;background:#fff;border-radius:12px;overflow:hidden;box-shadow:0 1px 4px #0b1b3a22}}
-img{{width:100%;display:block}} figcaption{{padding:10px 12px;font-size:14px}}
+h1{{font-size:20px;margin:0 0 4px}} p{{margin:0 0 16px;color:#4a5878;font-size:14px}}
+table{{border-collapse:collapse;background:#fff;border-radius:12px;overflow:hidden;
+  box-shadow:0 1px 4px #0b1b3a22;font-size:14px;font-variant-numeric:tabular-nums}}
+th,td{{padding:8px 14px;text-align:right;border-bottom:1px solid #e6ebf5;vertical-align:middle}}
+th{{background:#eef2fa;font-weight:600}} tr:last-child td{{border-bottom:0}}
+th:last-child,td:last-child{{text-align:center}}
+.thumb{{height:96px;border-radius:6px;cursor:zoom-in;display:block;margin:auto}}
+#box{{position:fixed;inset:0;background:#000c;display:none;align-items:center;
+  justify-content:center;cursor:zoom-out;z-index:10}}
+#box.on{{display:flex}} #box img{{max-width:95vw;max-height:95vh;border-radius:8px}}
 </style></head><body>
-<h1>Chapters of {Path(data['video']).name}</h1>
-<div class="grid">{cards}</div></body></html>"""
+<h1>Chapters of {name}</h1>
+<p>{len(data["chapters"])} chapters, {fmt(data["duration"])} total. Click a thumbnail to see it full size.</p>
+<table><thead><tr><th>#</th><th>Start</th><th>End</th><th>Length</th><th>Idle</th>
+<th>Thumbnail</th></tr></thead><tbody>{rows}</tbody></table>
+<div id="box"><img alt=""></div>
+<script>
+const box = document.getElementById("box"), big = box.querySelector("img");
+document.querySelectorAll(".thumb").forEach(t => t.onclick = () => {{
+  big.src = t.src; big.alt = t.alt; box.classList.add("on"); }});
+box.onclick = () => box.classList.remove("on");
+document.onkeydown = e => {{ if (e.key === "Escape") box.classList.remove("on"); }};
+</script></body></html>"""
     (out / "preview.html").write_text(html)
 
 
