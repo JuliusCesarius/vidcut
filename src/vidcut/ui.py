@@ -232,6 +232,14 @@ code{font-family:var(--font-mono);font-size:13px;background:var(--warm);color:va
 .sw-kept{background:var(--blue)}
 .sw-idle{background:var(--blue) repeating-linear-gradient(135deg,rgba(255,255,255,.6) 0 3px,transparent 3px 7px)}
 .sw-dropped{background:var(--warm) repeating-linear-gradient(135deg,var(--line-strong) 0 2px,transparent 2px 7px)}
+.finalcut{grid-column:1/-1}
+.finalcut .player-label{margin:0;flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.stage{display:flex;justify-content:center;align-items:center;background:#000;border-radius:var(--radius-lg);
+  overflow:hidden;min-height:200px}
+.stage video#final{width:auto;height:auto;max-width:100%;max-height:62vh;border-radius:0;cursor:pointer}
+.stage.landscape video#final{width:100%;max-height:70vh}
+.stage.portrait video#final{height:62vh}
+@media (max-width:767px){.stage.portrait video#final{height:auto;max-height:70vh}}
 .fc-controls{display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:center;
   gap:var(--step-3);margin-top:var(--step-3)}
 .fc-controls .btn{min-width:84px}
@@ -254,6 +262,20 @@ TEMPLATE = r"""<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">
   <p class="stats" id="stats"></p>
 </header>
 <main>
+  <section class="card finalcut" aria-labelledby="final-h">
+    <div class="tl-head">
+      <h2 id="final-h">Final cut preview</h2>
+      <p class="player-label" id="final-label">Kept parts back to back, at render speed. Nothing is rendered.</p>
+    </div>
+    <div class="body">
+      <div class="stage" id="fc-stage"><video id="final" preload="metadata" playsinline></video></div>
+      <div class="fc-controls">
+        <button class="btn primary small" id="fc-play" type="button">Play</button>
+        <input type="range" id="fc-seek" min="0" max="1" step="0.1" value="0" aria-label="Final cut position">
+        <span class="tl-time" id="fc-time">0:00 / 0:00</span>
+      </div>
+    </div>
+  </section>
   <section class="card timeline" aria-labelledby="timeline-h">
     <div class="tl-head">
       <h2 id="timeline-h">Timeline</h2>
@@ -291,18 +313,6 @@ TEMPLATE = r"""<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">
     </table></div>
   </section>
   <aside class="side">
-    <section class="card" aria-labelledby="final-h">
-      <h2 id="final-h">Final cut preview</h2>
-      <div class="body">
-        <p class="player-label" id="final-label">Kept parts back to back, at render speed. Nothing is rendered.</p>
-        <video id="final" preload="metadata" playsinline></video>
-        <div class="fc-controls">
-          <button class="btn primary small" id="fc-play" type="button">Play</button>
-          <input type="range" id="fc-seek" min="0" max="1" step="0.1" value="0" aria-label="Final cut position">
-          <span class="tl-time" id="fc-time">0:00 / 0:00</span>
-        </div>
-      </div>
-    </section>
     <section class="card" aria-labelledby="player-h">
       <h2 id="player-h">Source</h2>
       <div class="body">
@@ -682,6 +692,11 @@ $("fc-play").onclick = () => {
 finalV.addEventListener("play", () => { $("fc-play").textContent = "Pause"; });
 finalV.addEventListener("pause", () => { $("fc-play").textContent = "Play"; });
 finalV.addEventListener("click", () => $("fc-play").click());
+finalV.addEventListener("loadedmetadata", () => {
+  const land = finalV.videoWidth >= finalV.videoHeight;
+  $("fc-stage").classList.toggle("landscape", land);
+  $("fc-stage").classList.toggle("portrait", !land);
+});
 const seekBar = $("fc-seek");
 seekBar.addEventListener("pointerdown", () => { fcDragging = true; });
 seekBar.addEventListener("pointerup", () => { fcDragging = false; });
