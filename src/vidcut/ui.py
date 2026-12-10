@@ -232,6 +232,11 @@ code{font-family:var(--font-mono);font-size:13px;background:var(--warm);color:va
 .sw-kept{background:var(--blue)}
 .sw-idle{background:var(--blue) repeating-linear-gradient(135deg,rgba(255,255,255,.6) 0 3px,transparent 3px 7px)}
 .sw-dropped{background:var(--warm) repeating-linear-gradient(135deg,var(--line-strong) 0 2px,transparent 2px 7px)}
+.fc-controls{display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:center;
+  gap:var(--step-3);margin-top:var(--step-3)}
+.fc-controls .btn{min-width:84px}
+#fc-seek{width:100%;min-height:var(--hit);accent-color:var(--blue);cursor:pointer}
+#fc-seek:focus-visible{outline:2px solid var(--focus-ring);outline-offset:2px}
 .hidden{display:none!important}
 @media (prefers-reduced-motion:reduce){*{transition:none!important}}
 @media (prefers-reduced-transparency:reduce){#box{backdrop-filter:none}}
@@ -252,10 +257,6 @@ TEMPLATE = r"""<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">
   <section class="card timeline" aria-labelledby="timeline-h">
     <div class="tl-head">
       <h2 id="timeline-h">Timeline</h2>
-      <div class="seg-ctl" role="radiogroup" aria-label="What the player plays">
-        <button type="button" role="radio" id="mode-orig" aria-checked="true">Original</button>
-        <button type="button" role="radio" id="mode-edit" aria-checked="false">Edited preview</button>
-      </div>
       <label class="rate" for="rate">Playback speed
         <select id="rate">
           <option value="0.5">0.5x</option><option value="0.75">0.75x</option>
@@ -290,8 +291,20 @@ TEMPLATE = r"""<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">
     </table></div>
   </section>
   <aside class="side">
+    <section class="card" aria-labelledby="final-h">
+      <h2 id="final-h">Final cut preview</h2>
+      <div class="body">
+        <p class="player-label" id="final-label">Kept parts back to back, at render speed. Nothing is rendered.</p>
+        <video id="final" preload="metadata" playsinline></video>
+        <div class="fc-controls">
+          <button class="btn primary small" id="fc-play" type="button">Play</button>
+          <input type="range" id="fc-seek" min="0" max="1" step="0.1" value="0" aria-label="Final cut position">
+          <span class="tl-time" id="fc-time">0:00 / 0:00</span>
+        </div>
+      </div>
+    </section>
     <section class="card" aria-labelledby="player-h">
-      <h2 id="player-h">Player</h2>
+      <h2 id="player-h">Source</h2>
       <div class="body">
         <p class="player-label" id="player-label">Pick a chapter and press Play.</p>
         <video id="player" controls preload="metadata" playsinline></video>
@@ -527,7 +540,6 @@ function renderRows() {
 const player = $("player");
 let stopAt = null;
 function playChapter(c) {
-  if (!c.keep && viewMode === "edited") setMode("original");
   document.querySelectorAll("tr.active").forEach(r => r.classList.remove("active"));
   $("ch-" + c.id).classList.add("active");
   $("player-label").textContent = "Chapter " + c.id + (c.title ? " · " + c.title : "") + " · " + fmt(c.start) + " to " + fmt(c.end);
@@ -581,7 +593,7 @@ function updateEstimate() {
 }
 
 // ---------- timeline ----------
-let viewMode = "original";
+const finalV = $("final");
 let plan = {segs: [], content: 0, speed: 1, final: 0, capped: false, needed: 1};
 function computePlan() {
   const s = settings();
@@ -596,6 +608,7 @@ function computePlan() {
   return plan;
 }
 const chapterAt = t => DATA.chapters.find(c => t >= c.start && t < c.end);
+// source seconds <-> seconds of kept content (before speed-up)
 function srcToEdit(t) {
   let acc = 0;
   for (const [s, e] of plan.segs) { if (t < s) return acc; if (t <= e) return acc + (t - s); acc += e - s; }
@@ -641,32 +654,65 @@ function renderTimeline() {
   inner.append(el("div", {class: "playhead", id: "ph-edit"}));
   ed.append(inner);
   ed.setAttribute("aria-valuemax", String(Math.round(plan.final)));
+  $("fc-seek").max = String(Math.max(0.1, plan.final));
+  $("fc-play").disabled = !plan.segs.length;
   $("tl-note").textContent = plan.segs.length
-    ? "Edited: " + fmt(plan.final) + " of " + fmt(D) + " at " + plan.speed.toFixed(2) + "x" + (plan.capped ? " (capped)" : "")
-    : "Edited: nothing kept";
+    ? "Final cut: " + fmt(plan.final) + " of " + fmt(D) + " at " + plan.speed.toFixed(2) + "x" + (plan.capped ? " (capped)" : "")
+    : "Final cut: nothing kept";
   applyRate();
   updatePlayhead();
 }
+
+// ---------- final cut player ----------
+const fcOut = () => srcToEdit(finalV.currentTime || 0) / plan.speed;   // seconds of output
+function fcSeek(out) {
+  const x = Math.max(0, Math.min(plan.content, out * plan.speed));
+  finalV.currentTime = editToSrc(x);
+  updatePlayhead();
+}
+let fcDragging = false;
+$("fc-play").onclick = () => {
+  if (!plan.segs.length) return;
+  if (finalV.paused) {
+    if (fcOut() >= plan.final - 0.05) fcSeek(0);
+    else finalV.currentTime = snapForward(finalV.currentTime || 0);
+    finalV.play().catch(() => {});
+  } else finalV.pause();
+};
+finalV.addEventListener("play", () => { $("fc-play").textContent = "Pause"; });
+finalV.addEventListener("pause", () => { $("fc-play").textContent = "Play"; });
+finalV.addEventListener("click", () => $("fc-play").click());
+const seekBar = $("fc-seek");
+seekBar.addEventListener("pointerdown", () => { fcDragging = true; });
+seekBar.addEventListener("pointerup", () => { fcDragging = false; });
+seekBar.addEventListener("input", () => fcSeek(parseFloat(seekBar.value)));
+
 function updatePlayhead() {
   const t = player.currentTime || 0, D = DATA.duration;
+  const x = srcToEdit(finalV.currentTime || 0), out = x / plan.speed;
   const po = $("ph-orig"), pe = $("ph-edit");
   if (po) po.style.left = pct(t, D);
-  const x = srcToEdit(t);
   if (pe) pe.style.left = pct(x, plan.content);
   $("time-orig").textContent = fmt(t) + " / " + fmt(D);
-  $("time-edit").textContent = fmt(x / plan.speed) + " / " + fmt(plan.final);
+  $("time-edit").textContent = fmt(out) + " / " + fmt(plan.final);
+  $("fc-time").textContent = fmt(out) + " / " + fmt(plan.final);
+  if (!fcDragging) seekBar.value = String(out);
+  seekBar.setAttribute("aria-valuetext", fmt(out) + " of " + fmt(plan.final));
+  const ch = plan.segs.length ? chapterAt(Math.min(finalV.currentTime || 0, DATA.duration - 0.01)) : null;
+  const label = ch && !finalV.paused || (ch && out > 0)
+    ? "Chapter " + ch.id + (ch.title ? " · " + ch.title : "")
+    : "Kept parts back to back, at render speed. Nothing is rendered.";
+  if ($("final-label").textContent !== label) $("final-label").textContent = label;
   $("track-orig").setAttribute("aria-valuenow", String(Math.round(t)));
   $("track-orig").setAttribute("aria-valuetext", fmt(t) + " of " + fmt(D));
-  $("track-edit").setAttribute("aria-valuenow", String(Math.round(x / plan.speed)));
-  $("track-edit").setAttribute("aria-valuetext", fmt(x / plan.speed) + " of " + fmt(plan.final));
+  $("track-edit").setAttribute("aria-valuenow", String(Math.round(out)));
+  $("track-edit").setAttribute("aria-valuetext", fmt(out) + " of " + fmt(plan.final));
 }
 function seekTo(t) {
   stopAt = null;
-  t = Math.max(0, Math.min(DATA.duration, t));
-  player.currentTime = viewMode === "edited" ? snapForward(t) : t;
+  player.currentTime = Math.max(0, Math.min(DATA.duration, t));
   updatePlayhead();
 }
-function seekEdited(x) { seekTo(editToSrc(Math.max(0, Math.min(plan.content, x)))); }
 $("track-orig").addEventListener("click", e => {
   const r = e.currentTarget.getBoundingClientRect();
   seekTo((e.clientX - r.left) / r.width * DATA.duration);
@@ -674,7 +720,7 @@ $("track-orig").addEventListener("click", e => {
 $("track-edit").addEventListener("click", e => {
   const inner = $("edit-inner"); if (!inner || !plan.content) return;
   const r = inner.getBoundingClientRect();
-  seekEdited((e.clientX - r.left) / r.width * plan.content);
+  fcSeek((e.clientX - r.left) / r.width * plan.final);
 });
 $("track-orig").addEventListener("keydown", e => {
   const step = e.shiftKey ? 30 : 5;
@@ -682,40 +728,32 @@ $("track-orig").addEventListener("keydown", e => {
   if (e.key === "ArrowLeft") { seekTo(player.currentTime - step); e.preventDefault(); }
 });
 $("track-edit").addEventListener("keydown", e => {
-  const step = (e.shiftKey ? 30 : 5) * plan.speed, x = srcToEdit(player.currentTime);
-  if (e.key === "ArrowRight") { seekEdited(x + step); e.preventDefault(); }
-  if (e.key === "ArrowLeft") { seekEdited(x - step); e.preventDefault(); }
+  const step = e.shiftKey ? 30 : 5;
+  if (e.key === "ArrowRight") { fcSeek(fcOut() + step); e.preventDefault(); }
+  if (e.key === "ArrowLeft") { fcSeek(fcOut() - step); e.preventDefault(); }
+  if (e.key === " " || e.key === "Enter") { $("fc-play").click(); e.preventDefault(); }
 });
 
-// ---------- playback mode + speed ----------
-function setMode(mode) {
-  viewMode = mode;
-  $("mode-orig").setAttribute("aria-checked", String(mode === "original"));
-  $("mode-edit").setAttribute("aria-checked", String(mode === "edited"));
-  if (mode === "edited") { stopAt = null; if (plan.segs.length) player.currentTime = snapForward(player.currentTime); }
-  applyRate();
-}
+// ---------- speed ----------
 function applyRate() {
   const user = parseFloat($("rate").value) || 1;
-  const rate = Math.min(16, viewMode === "edited" ? plan.speed * user : user);
-  player.defaultPlaybackRate = rate;
-  player.playbackRate = rate;
-  $("rate-eff").textContent = viewMode === "edited"
-    ? "Plays at " + rate.toFixed(2) + "x (render speed " + plan.speed.toFixed(2) + "x × " + user + "x), skipping cut parts"
-    : "Plays at " + user + "x";
+  const fc = Math.min(16, plan.speed * user);
+  player.defaultPlaybackRate = player.playbackRate = user;
+  finalV.defaultPlaybackRate = finalV.playbackRate = fc;
+  $("rate-eff").textContent = "Source " + user + "x · Final cut " + fc.toFixed(2) + "x";
 }
-$("mode-orig").onclick = () => setMode("original");
-$("mode-edit").onclick = () => setMode("edited");
 $("rate").addEventListener("change", applyRate);
+
+// Final cut: jump over dropped chapters and idle stretches while playing.
 function tick() {
-  if (viewMode === "edited" && !player.paused && !player.seeking && plan.segs.length) {
-    const t = player.currentTime;
+  if (!finalV.paused && !finalV.seeking && plan.segs.length) {
+    const t = finalV.currentTime;
     let inside = false, next = null;
     for (const [s, e] of plan.segs) {
       if (t >= s - 0.05 && t < e - 0.03) { inside = true; break; }
       if (s > t) { next = s; break; }
     }
-    if (!inside) { if (next === null) player.pause(); else player.currentTime = next; }
+    if (!inside) { if (next === null) finalV.pause(); else finalV.currentTime = next; }
   }
   updatePlayhead();
   requestAnimationFrame(tick);
@@ -813,6 +851,7 @@ async function boot() {
   $("title").textContent = name;
   $("serve-cmd").textContent = 'vidcut serve "' + DATA.video + '"';
   player.src = VIDEO_SRC;
+  finalV.src = VIDEO_SRC;
   const s = DATA.settings || {};
   if (s.target) $("target").value = s.target;
   if (s.pad !== undefined) $("pad").value = s.pad;
