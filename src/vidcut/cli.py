@@ -302,12 +302,33 @@ def cmd_render(args):
     script = out / "filter.txt"
     script.write_text(graph)
     dest = Path(args.output) if args.output else video.with_name(f"{video.stem}_short.mp4")
+    target_file = dest
+    if args.mask_pii:
+        from vidcut.redact import MaskError, ask_claude, make_client, mask_video, preflight, split_terms
+        try:
+            preflight(args.doppler)
+        except MaskError as e:
+            sys.exit(f"Masking failed: {e}")
+        # render to a private file first; only the masked copy reaches `dest`
+        target_file = out / "unmasked.mp4"
+        dest.unlink(missing_ok=True)
     cmd = ["ffmpeg", "-y", "-v", "error", "-stats", "-i", str(video),
            "-/filter_complex", str(script), "-map", "[out]", "-an",
            "-c:v", "libx264", "-preset", "veryfast", "-crf", "20",
-           "-pix_fmt", "yuv420p", "-movflags", "+faststart", str(dest)]
-    if subprocess.run(cmd).returncode != 0:
-        sys.exit("ffmpeg failed.")
+           "-pix_fmt", "yuv420p", "-movflags", "+faststart", str(target_file)]
+    try:
+        if subprocess.run(cmd).returncode != 0:
+            sys.exit("ffmpeg failed.")
+        if args.mask_pii:
+            try:
+                client = make_client(args.doppler)
+                print(mask_video(target_file, dest, split_terms(args.mask_terms),
+                                 find_names=lambda lines: ask_claude(lines, client)))
+            except MaskError as e:
+                sys.exit(f"Masking failed: {e}")
+    finally:
+        if args.mask_pii:
+            target_file.unlink(missing_ok=True)
     print(f"Done: {dest} ({fmt(duration_of(dest))})")
 
 
@@ -319,7 +340,7 @@ def cmd_serve(args):
     out = work_dir(video)
     if not (out / "chapters.json").exists():
         sys.exit(f"No chapters.json yet. Run first: vidcut analyze \"{video}\"")
-    serve(video, out, args.port, open_browser=not args.no_open)
+    serve(video, out, args.port, open_browser=not args.no_open, doppler=args.doppler)
 
 
 def main():
@@ -352,12 +373,19 @@ def main():
     r.add_argument("--fill", action="store_true",
                    help="if the cut is shorter than --target, keep idle time around blocks to reach it")
     r.add_argument("--fps", type=int, default=30)
+    r.add_argument("--mask-pii", action="store_true",
+                   help="cover phones, emails, numbers and names (macOS; sends on-screen text to Claude)")
+    r.add_argument("--mask-terms", default="", help="extra words to cover, comma separated")
+    r.add_argument("--doppler", metavar="PROJECT/CONFIG",
+                   help="read ANTHROPIC_API_KEY for --mask-pii from Doppler")
     r.add_argument("-o", "--output")
     r.set_defaults(func=cmd_render)
 
     v = sub.add_parser("serve", help="edit chapters and render from the browser")
     v.add_argument("video")
     v.add_argument("--port", type=int, default=8765, help="local port (default 8765)")
+    v.add_argument("--doppler", metavar="PROJECT/CONFIG",
+                   help="read ANTHROPIC_API_KEY for masked renders from Doppler")
     v.add_argument("--no-open", action="store_true", help="don't open the browser")
     v.set_defaults(func=cmd_serve)
 

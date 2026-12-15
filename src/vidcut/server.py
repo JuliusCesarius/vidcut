@@ -23,6 +23,7 @@ MAX_BODY = 1_000_000
 MAX_NOTE = 500
 MAX_TITLE = 120
 MAX_CUTS = 1000
+MAX_TERMS = 5000
 LOCAL_HOSTS = {"127.0.0.1", "localhost"}
 THUMB_RE = re.compile(r"^(chapter_\d{2,3}|cut_\d{1,9})\.jpg$")
 
@@ -80,6 +81,11 @@ def clean_settings(raw):
         raise BadRequest("max_speed must be between 1 and 16.")
     s["keep_idle"] = bool(raw.get("keep_idle", False))
     s["fill"] = bool(raw.get("fill", False))
+    s["mask_pii"] = bool(raw.get("mask_pii", False))
+    terms = raw.get("mask_terms", "")
+    if not isinstance(terms, str) or len(terms) > MAX_TERMS:
+        raise BadRequest(f"mask_terms must be text up to {MAX_TERMS} characters.")
+    s["mask_terms"] = terms.strip()
     return s
 
 
@@ -154,7 +160,8 @@ def make_thumb(video, t, dest):
 
 
 class App:
-    def __init__(self, video, out):
+    def __init__(self, video, out, doppler=None):
+        self.doppler = doppler   # Doppler "project/config" holding the API key
         self.lock = threading.Lock()
         self.opening = None  # state of the last "open video" request
         self._set_video(video, out)
@@ -341,6 +348,10 @@ class App:
                    "--pad", str(settings["pad"]),
                    "--max-speed", str(settings["max_speed"]),
                    "-o", str(self.output)]
+            if settings["mask_pii"]:
+                cmd += ["--mask-pii", "--mask-terms=" + settings["mask_terms"]]
+                if self.doppler:
+                    cmd.append("--doppler=" + self.doppler)
             if settings["fill"]:
                 cmd.append("--fill")
             if settings["keep_idle"]:
@@ -363,8 +374,11 @@ class App:
             buf = (buf + chunk.decode("utf-8", "replace"))[-8000:]
             times = re.findall(r"time=(\d+):(\d+):([\d.]+)", buf)
             final = re.search(r"final about (\d+):(\d+)", buf)
+            stage = re.findall(r"(Masking: [^\r\n]*)[\r\n]", buf)
             with self.lock:
                 job["log"] = buf[-4000:]
+                if stage:
+                    job["stage"] = stage[-1]
                 if times:
                     h, m, s = times[-1]
                     job["done_secs"] = int(h) * 3600 + int(m) * 60 + float(s)
@@ -526,14 +540,14 @@ def make_handler(app):
     return Handler
 
 
-def make_server(video, out, port=8765):
-    app = App(video, out)
+def make_server(video, out, port=8765, doppler=None):
+    app = App(video, out, doppler)
     return ThreadingHTTPServer(("127.0.0.1", port), make_handler(app)), app
 
 
-def serve(video, out, port=8765, open_browser=True):
+def serve(video, out, port=8765, open_browser=True, doppler=None):
     try:
-        httpd, _app = make_server(video, out, port)
+        httpd, _app = make_server(video, out, port, doppler)
     except OSError as e:
         sys.exit(f"Can't use port {port}: {e.strerror}. Try --port {port + 1}.")
     url = f"http://127.0.0.1:{httpd.server_address[1]}/"

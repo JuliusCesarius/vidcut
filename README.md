@@ -82,9 +82,39 @@ The editor and `preview.html` use the
 | render | `--keep-idle` | off | Don't cut idle stretches |
 | render | `--fill` | off | Stretch blocks with idle time to reach `--target` |
 | render | `--max-speed` | 4.0 | Speed-up cap |
+| render | `--mask-pii` | off | Hide personal data and names, see below |
+| render | `--mask-terms` | none | Extra words to hide, e.g. `"Acme, Project X"` |
 | render | `-o` | `<name>_short.mp4` | Output file |
 | serve | `--port` | 8765 | Local port for the editor |
 | serve | `--no-open` | off | Don't open the browser |
+
+## Hiding personal data (macOS)
+
+```bash
+pip install -e '.[mask]'
+export ANTHROPIC_API_KEY=...   # or: ant auth login
+vidcut render recording.mp4 --target 5:00 --mask-pii --mask-terms "Acme"
+```
+
+With [Doppler](https://www.doppler.com/) there is nothing to export: pass
+`--doppler project/config` to `render` or `serve`. The key is read when needed
+and kept in memory.
+
+In the editor, tick **Hide personal data and names** in the Render panel.
+
+1. The video is rendered as usual into a temporary file.
+2. Apple's Vision framework reads the text on each frame that changed, on your Mac.
+3. Phones, emails, long numbers, IPs, RFC/CURP and API keys are matched
+   by pattern; your words are matched as written.
+4. The recognised **text** (not the images) goes to the Claude API, which picks
+   out names of people, companies, clients and their own products. Public
+   vendors, ticket IDs, dates and technical terms stay visible, and inside a
+   longer identifier only the name is covered (`acme` in `acme-portal-web`). Model: `claude-opus-5-5`, or set
+   `VIDCUT_PII_MODEL`. This costs API usage.
+5. Matching areas are covered with a flat bar. If any step fails, no video is written.
+
+OCR and name detection can miss things (logos, pictures of faces, very small or
+moving text are not detected). Watch the result before you share it.
 
 ## License
 

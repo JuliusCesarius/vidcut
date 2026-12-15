@@ -316,6 +316,12 @@ TEMPLATE = r"""<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">
         <input id="maxspeed" type="number" min="1" max="16" step="0.5" value="4"></div>
       <label class="check"><input id="keepidle" type="checkbox"> Don't cut idle stretches</label>
       <label class="check"><input id="fill" type="checkbox"> Stretch blocks to reach the final length</label>
+      <label class="check"><input id="maskpii" type="checkbox"> Hide personal data and names</label>
+      <div id="mask-box" class="hidden">
+        <label class="player-label" for="maskterms">Also hide these words (comma separated)</label>
+        <input id="maskterms" type="text" placeholder="Acme, Project X" style="width:100%">
+        <p class="status">The text read on screen is sent to Claude to find names. Check the result before sharing it.</p>
+      </div>
       <div class="estimate" id="estimate" aria-live="polite"></div>
       <div class="row">
         <button class="btn primary" id="render" type="button">Render video</button>
@@ -807,7 +813,8 @@ document.addEventListener("keydown", e => { if (e.key === "Escape" && box.classL
 // ---------- settings + estimate ----------
 function settings() {
   return {target: $("target").value.trim(), pad: parseFloat($("pad").value),
-          max_speed: parseFloat($("maxspeed").value), keep_idle: $("keepidle").checked, fill: $("fill").checked};
+          max_speed: parseFloat($("maxspeed").value), keep_idle: $("keepidle").checked, fill: $("fill").checked,
+          mask_pii: $("maskpii").checked, mask_terms: $("maskterms").value};
 }
 function updateEstimate() {
   renderTimeline();
@@ -1150,6 +1157,7 @@ function showJob(j) {
   const st = $("job-status");
   st.innerHTML = "";
   if (j.state === "running") st.textContent = "Rendering… " + fmt(j.done_secs || 0) + (j.final_secs ? " of " + fmt(j.final_secs) : "");
+  if (j.state === "running" && j.stage) st.textContent = j.stage.replace("Masking: ", "Hiding: ");
   if (j.state === "done") st.textContent = "Done.";
   if (j.state === "failed") st.append(el("span", {class: "error"}, "Render failed. Log below."));
   $("log").textContent = j.log || "";
@@ -1234,7 +1242,12 @@ async function boot() {
   if (s.max_speed !== undefined) $("maxspeed").value = s.max_speed;
   $("keepidle").checked = !!s.keep_idle;
   $("fill").checked = !!s.fill;
-  for (const id of ["target", "pad", "maxspeed", "keepidle", "fill"]) $(id).addEventListener("input", changed);
+  $("maskpii").checked = !!s.mask_pii;
+  $("maskterms").value = s.mask_terms || "";
+  const showMask = () => $("mask-box").classList.toggle("hidden", !$("maskpii").checked);
+  $("maskpii").addEventListener("input", showMask);
+  showMask();
+  for (const id of ["target", "pad", "maxspeed", "keepidle", "fill", "maskpii", "maskterms"]) $(id).addEventListener("input", changed);
   $("render").onclick = startRender;
   if (MODE === "serve") {
     $("open").onclick = () => openVideo(null);
