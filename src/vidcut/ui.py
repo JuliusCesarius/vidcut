@@ -60,6 +60,12 @@ header{background:var(--midnight);color:var(--on-brand);padding:var(--step-6) va
 h1{font-family:var(--font-heading);font-weight:600;font-size:28px;line-height:1.25;
   letter-spacing:-.02em;margin:0;overflow-wrap:anywhere}
 header p.stats{margin:var(--step-2) 0 0;color:var(--on-brand-muted);font-size:14px}
+.head-row{display:flex;align-items:flex-start;justify-content:space-between;gap:var(--step-5);flex-wrap:wrap}
+.opener{display:flex;flex-direction:column;align-items:flex-end;gap:var(--step-2);max-width:100%}
+.opener .status{color:var(--on-brand-muted);max-width:420px;text-align:right}
+.opener .status .error{color:#ffb4a8}
+.opener form{display:flex;gap:var(--step-2);flex-wrap:wrap;justify-content:flex-end}
+.opener input{font-family:var(--font-mono);font-size:13px;width:340px;max-width:100%}
 main{display:grid;grid-template-columns:minmax(0,1fr) 380px;gap:var(--step-6);
   padding:var(--step-6);align-items:start}
 @media (max-width:1100px){main{grid-template-columns:1fr}}
@@ -240,6 +246,7 @@ code{font-family:var(--font-mono);font-size:13px;background:var(--warm);color:va
 .track .idle{position:absolute;top:0;bottom:0;pointer-events:none;
   background:repeating-linear-gradient(135deg,rgba(255,255,255,.6) 0 3px,transparent 3px 7px)}
 .edit-inner{position:relative;height:100%}
+.track .seg.sel{box-shadow:inset 0 0 0 3px var(--warn);z-index:1}
 .playhead{position:absolute;top:0;bottom:0;width:2px;margin-left:-1px;background:var(--void);
   box-shadow:0 0 0 1px var(--card);pointer-events:none;z-index:2}
 .legend{display:flex;gap:var(--step-4);flex-wrap:wrap;align-items:center;margin:var(--step-2) 0 0}
@@ -276,9 +283,25 @@ TEMPLATE = r"""<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500&family=Fragment+Mono&family=Montserrat:wght@600&display=swap">
 <style>__CSS__</style></head><body>
 <header>
-  <p class="eyebrow">vidcut · chapter editor</p>
-  <h1 id="title">__TITLE__</h1>
-  <p class="stats" id="stats"></p>
+  <div class="head-row">
+    <div>
+      <p class="eyebrow">vidcut · chapter editor</p>
+      <h1 id="title">__TITLE__</h1>
+      <p class="stats" id="stats"></p>
+    </div>
+    <div class="opener serve-only">
+      <div class="row">
+        <button class="btn soft small" id="open-toggle" type="button" aria-expanded="false" aria-controls="open-form">Type a path</button>
+        <button class="btn primary small" id="open" type="button">Open video…</button>
+      </div>
+      <form id="open-form" class="hidden">
+        <input id="open-path" type="text" placeholder="/full/path/to/recording.mp4"
+               aria-label="Video path" autocomplete="off" spellcheck="false">
+        <button class="btn soft small" type="submit">Open</button>
+      </form>
+      <p class="status" id="open-status" aria-live="polite"></p>
+    </div>
+  </div>
 </header>
 <main>
   <div class="toprow">
@@ -292,6 +315,7 @@ TEMPLATE = r"""<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">
       <div class="field"><label for="maxspeed">Speed-up cap</label>
         <input id="maxspeed" type="number" min="1" max="16" step="0.5" value="4"></div>
       <label class="check"><input id="keepidle" type="checkbox"> Don't cut idle stretches</label>
+      <label class="check"><input id="fill" type="checkbox"> Stretch blocks to reach the final length</label>
       <div class="estimate" id="estimate" aria-live="polite"></div>
       <div class="row">
         <button class="btn primary" id="render" type="button">Render video</button>
@@ -343,6 +367,8 @@ TEMPLATE = r"""<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">
           <option value="3">3x</option><option value="4">4x</option>
         </select></label>
       <span class="status" id="rate-eff" aria-live="polite"></span>
+      <button class="btn soft small serve-only" id="cut-remove" type="button" disabled
+              title="Remove the selected block from the final cut (Delete)">Remove block</button>
     </div>
     <div class="body">
       <div class="tl-row"><span class="tl-label">Original</span>
@@ -366,7 +392,7 @@ TEMPLATE = r"""<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">
     <div class="tl-head">
       <h2 id="chapters-h">Chapters</h2>
       <button class="btn ghost small serve-only" id="undo" type="button" disabled
-              title="Undo the last trim or split (Cmd or Ctrl + Z)">Undo</button>
+              title="Undo the last trim, split or removed block (Cmd or Ctrl + Z)">Undo</button>
     </div>
     <div class="body tablewrap"><table>
       <thead><tr><th>Keep</th><th class="num">#</th><th>Title</th><th>Time</th><th>Speed</th><th>Thumbnail</th><th>Watch</th></tr></thead>
@@ -694,6 +720,13 @@ function updateUndo() {
 function undo() {
   const top = undoStack.pop();
   if (!top) return;
+  if (top.cuts) {
+    DATA.cuts = top.cuts;
+    updateUndo();
+    updateEstimate();
+    save();
+    return;
+  }
   const now = layoutOf();
   for (const old of top.chapters) {
     let best = null, bestOv = 0;
@@ -774,7 +807,7 @@ document.addEventListener("keydown", e => { if (e.key === "Escape" && box.classL
 // ---------- settings + estimate ----------
 function settings() {
   return {target: $("target").value.trim(), pad: parseFloat($("pad").value),
-          max_speed: parseFloat($("maxspeed").value), keep_idle: $("keepidle").checked};
+          max_speed: parseFloat($("maxspeed").value), keep_idle: $("keepidle").checked, fill: $("fill").checked};
 }
 function updateEstimate() {
   renderTimeline();
@@ -791,10 +824,13 @@ function updateEstimate() {
   const warn = plan.capped ? '<span class="note-warn">' + (isFinite(plan.needed) ? "Needs " + plan.needed.toFixed(1) + "x, capped" : "Chapters with their own speed already fill the target; auto parts capped")
     + " at " + speed + "x. Drop chapters or lower fixed speeds to reach the target.</span>" : "";
   const fixed = DATA.chapters.filter(c => c.keep && c.speed).length;
+  const under = plan.final < target - 0.5 ? '<span class="note-warn">' + (s.fill
+    ? "Only " + fmt(plan.final) + " of footage is available."
+    : "Shorter than " + fmt(target) + ". Check \"Stretch blocks\" to fill it.") + "</span>" : "";
   est.innerHTML = "Kept <b>" + fmt(keptSecs) + "</b> → after idle cuts <b>" + fmt(plan.content)
     + "</b> → " + (plan.autoContent > 0 ? "auto speed <b>" + speed.toFixed(2) + "x</b>" : "no auto chapters")
     + (fixed ? " (" + fixed + " with their own speed)" : "")
-    + " → final about <b>" + fmt(plan.final) + "</b>" + warn;
+    + " → final about <b>" + fmt(plan.final) + "</b>" + warn + under;
   $("render").disabled = jobRunning;
 }
 
@@ -802,17 +838,52 @@ function updateEstimate() {
 const finalV = $("final");
 // plan.segs: {s, e, sp, off, ch}; off = where the segment starts in the output (seconds)
 let plan = {segs: [], content: 0, autoContent: 0, speed: 1, final: 0, capped: false, needed: 1};
+// Same rule as fill_pieces() in cli.py.
+function fillPieces(pieces, deficit) {
+  const gaps = [];
+  for (const c of DATA.chapters) {
+    if (!c.keep) continue;
+    const mine = pieces.filter(p => p.ch === c).map(p => [p.s, p.e]);
+    for (const [a, b] of subtract(subtract([[c.start, c.end]], DATA.cuts || [], 0), mine, 0))
+      gaps.push({a, b, ch: c, sp: c.speed || 1, before: mine.some(([, e]) => Math.abs(e - a) < 0.001)});
+  }
+  const caps = gaps.map(g => (g.b - g.a) / g.sp).sort((x, y) => x - y);
+  let level = 0, left = deficit;
+  for (let n = 0; n < caps.length; n++) {
+    const step = (caps[n] - level) * (caps.length - n);
+    if (step >= left) { level += left / (caps.length - n); break; }
+    level = caps[n]; left -= step;
+  }
+  const all = pieces.slice();
+  for (const g of gaps) {
+    const take = Math.min(g.b - g.a, level * g.sp);
+    if (take > 0.01) all.push(g.before ? {s: g.a, e: g.a + take, ch: g.ch} : {s: g.b - take, e: g.b, ch: g.ch});
+  }
+  const merged = [];
+  for (const p of all.sort((x, y) => x.s - y.s)) {
+    const last = merged[merged.length - 1];
+    if (last && last.ch === p.ch && p.s <= last.e + 0.001) last.e = Math.max(last.e, p.e);
+    else merged.push({...p});
+  }
+  return merged;
+}
 function computePlan() {
   const st = settings(), pad = isNaN(st.pad) ? 0.5 : st.pad;
-  const pieces = [];
+  let pieces = [];
   for (const c of DATA.chapters) {
     if (!c.keep) continue;
     const r = [[c.start, c.end]];
-    for (const [a, b] of (st.keep_idle ? r : subtract(r, DATA.idle || [], pad))) pieces.push({s: a, e: b, ch: c});
+    let kept = st.keep_idle ? r : subtract(r, DATA.idle || [], pad);
+    if (DATA.cuts && DATA.cuts.length) kept = subtract(kept, DATA.cuts, 0);
+    for (const [a, b] of kept) pieces.push({s: a, e: b, ch: c});
+  }
+  const target = parseTime(st.target), cap = isNaN(st.max_speed) ? 4 : st.max_speed;
+  if (st.fill && target > 0) {
+    const short = target - pieces.reduce((a, p) => a + (p.e - p.s) / (p.ch.speed || 1), 0);
+    if (short > 0.05) pieces = fillPieces(pieces, short);
   }
   const fixedOut = pieces.reduce((a, p) => a + (p.ch.speed ? (p.e - p.s) / p.ch.speed : 0), 0);
   const autoContent = pieces.reduce((a, p) => a + (p.ch.speed ? 0 : p.e - p.s), 0);
-  const target = parseTime(st.target), cap = isNaN(st.max_speed) ? 4 : st.max_speed;
   let needed = 1;
   if (autoContent > 0 && target > 0) {
     const room = target - fixedOut;
@@ -846,6 +917,25 @@ function snapForward(t) {
   return plan.segs.length ? plan.segs[plan.segs.length - 1].e : t;
 }
 function pct(x, total) { return (total > 0 ? 100 * x / total : 0) + "%"; }
+let selected = null;   // {s, e}: block picked on the Edited timeline
+function selectBlock(node) {
+  selected = node ? {s: +node.dataset.s, e: +node.dataset.e} : null;
+  for (const b of $("track-edit").querySelectorAll(".seg"))
+    b.classList.toggle("sel", b === node);
+  $("cut-remove").disabled = !selected;
+}
+function removeSelected() {
+  if (MODE !== "serve" || !selected) return;
+  const prev = DATA.cuts || [];
+  undoStack.push({label: "remove", cuts: prev});
+  if (undoStack.length > 30) undoStack.shift();
+  DATA.cuts = prev.concat([[selected.s, selected.e]]);
+  selected = null;
+  finalV.pause();
+  updateUndo();
+  updateEstimate();
+  save();
+}
 function renderTimeline() {
   computePlan();
   const D = DATA.duration, o = $("track-orig"), ed = $("track-edit");
@@ -860,6 +950,10 @@ function renderTimeline() {
   if (!settings().keep_idle) for (const [s, e] of DATA.idle || []) {
     const i = el("div", {class: "idle"}); i.style.left = pct(s, D); i.style.width = pct(e - s, D); o.append(i);
   }
+  for (const [s, e] of DATA.cuts || []) {
+    const x = el("div", {class: "seg dropped", title: "Removed · " + fmt(s) + " to " + fmt(e)});
+    x.style.left = pct(s, D); x.style.width = pct(e - s, D); o.append(x);
+  }
   o.append(el("div", {class: "playhead", id: "ph-orig"}));
   o.setAttribute("aria-valuemax", String(Math.round(D)));
   ed.replaceChildren();
@@ -869,8 +963,12 @@ function renderTimeline() {
     const b = el("div", {class: "seg kept" + (g.ch.id % 2 === 0 ? " alt" : "") + (g.ch.speed ? " fixed" : ""),
       title: "Chapter " + g.ch.id + (g.ch.title ? " · " + g.ch.title : "") + " · " + g.sp.toFixed(2) + "x"});
     b.style.left = pct(g.off, plan.final); b.style.width = pct((g.e - g.s) / g.sp, plan.final);
+    b.dataset.s = g.s; b.dataset.e = g.e;
+    if (selected && Math.abs(selected.s - g.s) < 0.001 && Math.abs(selected.e - g.e) < 0.001) b.classList.add("sel");
     inner.append(b);
   }
+  if (selected && !inner.querySelector(".sel")) selected = null;
+  $("cut-remove").disabled = !selected;
   inner.append(el("div", {class: "playhead", id: "ph-edit"}));
   ed.append(inner);
   ed.setAttribute("aria-valuemax", String(Math.round(plan.final)));
@@ -945,14 +1043,18 @@ $("track-orig").addEventListener("click", e => {
 $("track-edit").addEventListener("click", e => {
   const inner = $("edit-inner"); if (!inner || !plan.final) return;
   const r = inner.getBoundingClientRect();
+  if (MODE === "serve") selectBlock(e.target.closest(".seg"));
   fcSeek((e.clientX - r.left) / r.width * plan.final);
 });
+$("cut-remove").onclick = removeSelected;
 $("track-orig").addEventListener("keydown", e => {
   const step = e.shiftKey ? 30 : 5;
   if (e.key === "ArrowRight") { seekTo(player.currentTime + step); e.preventDefault(); }
   if (e.key === "ArrowLeft") { seekTo(player.currentTime - step); e.preventDefault(); }
 });
 $("track-edit").addEventListener("keydown", e => {
+  if (e.key === "Delete" || e.key === "Backspace") { removeSelected(); e.preventDefault(); return; }
+  if (e.key === "Escape") { selectBlock(null); return; }
   const step = e.shiftKey ? 30 : 5;
   if (e.key === "ArrowRight") { fcSeek(fcOut() + step); e.preventDefault(); }
   if (e.key === "ArrowLeft") { fcSeek(fcOut() - step); e.preventDefault(); }
@@ -1001,7 +1103,7 @@ function save() {
   clearTimeout(saveTimer);
   saving = saving.then(async () => {
     $("save-status").textContent = "Saving…";
-    const body = {chapters: DATA.chapters.map(c => ({id: c.id, title: c.title || "", keep: c.keep, note: c.note || "", speed: c.speed || null}))};
+    const body = {cuts: DATA.cuts || [], chapters: DATA.chapters.map(c => ({id: c.id, title: c.title || "", keep: c.keep, note: c.note || "", speed: c.speed || null}))};
     const s = settings();
     if (parseTime(s.target) > 0) body.settings = s;
     try {
@@ -1070,6 +1172,50 @@ async function poll() {
   } catch (e) { pollTimer = setTimeout(poll, 2000); }
 }
 
+// ---------- open another video ----------
+let openTimer = null;
+function openMsg(text, isError) {
+  const st = $("open-status");
+  st.innerHTML = "";
+  if (text) st.append(isError ? el("span", {class: "error"}, text) : text);
+}
+async function openVideo(path) {
+  if (jobRunning) { openMsg("Wait for the render to finish first.", true); return; }
+  await save();
+  $("open").disabled = true;
+  openMsg(path ? "Opening…" : "Choose a video in the file dialog…");
+  try {
+    const r = await fetch("/api/open", {method: "POST", headers: {"Content-Type": "application/json"},
+      body: JSON.stringify(path ? {path} : {})});
+    const j = await r.json();
+    if (!r.ok) {
+      if (!path && /picker/i.test(j.error || "")) $("open-form").classList.remove("hidden");
+      throw new Error(j.error || r.status);
+    }
+    showOpen(j);
+  } catch (e) {
+    openMsg("Couldn't open: " + e.message, true);
+    $("open").disabled = false;
+  }
+}
+function showOpen(j) {
+  clearTimeout(openTimer);
+  const name = (j.path || "").split("/").pop();
+  if (j.state === "cancelled" || j.state === "idle") { openMsg(""); $("open").disabled = false; return; }
+  if (j.state === "ready") { openMsg("Loading " + name + "…"); location.reload(); return; }
+  if (j.state === "failed") {
+    openMsg("Analysis of " + name + " failed. " + (j.log || "").trim().split("\n").pop(), true);
+    $("open").disabled = false;
+    return;
+  }
+  openMsg("Analyzing " + name + "… this takes about as long as a fast pass over the video.");
+  openTimer = setTimeout(pollOpen, 1500);
+}
+async function pollOpen() {
+  try { showOpen(await (await fetch("/api/open")).json()); }
+  catch (e) { openTimer = setTimeout(pollOpen, 2000); }
+}
+
 // ---------- boot ----------
 async function boot() {
   document.querySelectorAll(MODE === "serve" ? ".static-only" : ".serve-only")
@@ -1087,8 +1233,19 @@ async function boot() {
   if (s.pad !== undefined) $("pad").value = s.pad;
   if (s.max_speed !== undefined) $("maxspeed").value = s.max_speed;
   $("keepidle").checked = !!s.keep_idle;
-  for (const id of ["target", "pad", "maxspeed", "keepidle"]) $(id).addEventListener("input", changed);
+  $("fill").checked = !!s.fill;
+  for (const id of ["target", "pad", "maxspeed", "keepidle", "fill"]) $(id).addEventListener("input", changed);
   $("render").onclick = startRender;
+  if (MODE === "serve") {
+    $("open").onclick = () => openVideo(null);
+    $("open-toggle").onclick = () => {
+      const shown = !$("open-form").classList.toggle("hidden");
+      $("open-toggle").setAttribute("aria-expanded", String(shown));
+      if (shown) $("open-path").focus();
+    };
+    $("open-form").onsubmit = e => { e.preventDefault(); const p = $("open-path").value.trim(); if (p) openVideo(p); };
+    fetch("/api/open").then(r => r.json()).then(j => { if (j.state === "analyzing") { $("open").disabled = true; showOpen(j); } }).catch(() => {});
+  }
   renderRows();
   updateEstimate();
   requestAnimationFrame(tick);

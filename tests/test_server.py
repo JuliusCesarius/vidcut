@@ -4,7 +4,7 @@ import threading
 
 import pytest
 
-from vidcut.server import make_server, parse_range
+from vidcut.server import Busy, make_server, parse_range
 from vidcut.ui import page_html
 
 
@@ -168,3 +168,49 @@ def test_replace_rejects_bad_structure(server, chapters):
     status, _, _ = request(port, "PUT", "/api/chapters", {"replace": True, "chapters": chapters})
     assert status == 400
     assert len(app.load()["chapters"]) == 2
+
+
+def test_open_video_switches_to_analyzed_video(server, tmp_path):
+    port, app = server
+    other = tmp_path / "other.mov"
+    other.write_bytes(b"x")
+    out = tmp_path / "other_vidcut"
+    out.mkdir()
+    (out / "chapters.json").write_text(json.dumps({"video": str(other), "duration": 1, "chapters": []}))
+    status, _, body = request(port, "POST", "/api/open", {"path": str(other)})
+    assert status == 200 and json.loads(body)["state"] == "ready"
+    assert app.video == other.resolve() and app.out == out
+
+
+def test_open_video_rejects_bad_paths(server, tmp_path):
+    port, app = server
+    before = app.video
+    (tmp_path / "notes.txt").write_text("x")
+    for bad in ["rec.mp4", str(tmp_path / "missing.mp4"), str(tmp_path / "notes.txt"), 5]:
+        status, _, _ = request(port, "POST", "/api/open", {"path": bad})
+        assert status == 400, bad
+    assert app.video == before
+
+
+def test_open_video_cancelled_and_busy(server):
+    _, app = server
+    assert app.open_video({}, picker=lambda: None)["state"] == "cancelled"
+    app.job = {"state": "running"}
+    with pytest.raises(Busy):
+        app.open_video({})
+
+
+def test_open_video_foreign_origin_forbidden(server):
+    port, _ = server
+    status, _, _ = request(port, "POST", "/api/open", {}, {"Origin": "http://evil.example"})
+    assert status == 403
+
+
+def test_cuts_are_saved_merged_and_validated(server):
+    port, app = server
+    status, _, body = request(port, "PUT", "/api/chapters", {"cuts": [[10, 12], [11, 15], [1, 2]]})
+    assert status == 200 and json.loads(body)["cuts"] == [[1.0, 2.0], [10.0, 15.0]]
+    for bad in [[[5, 4]], [[0, 999]], [["a", 2]], "x", [[1]]]:
+        status, _, _ = request(port, "PUT", "/api/chapters", {"cuts": bad})
+        assert status == 400, bad
+    assert app.load()["cuts"] == [[1.0, 2.0], [10.0, 15.0]]

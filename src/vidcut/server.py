@@ -22,6 +22,7 @@ from vidcut.ui import page_html
 MAX_BODY = 1_000_000
 MAX_NOTE = 500
 MAX_TITLE = 120
+MAX_CUTS = 1000
 LOCAL_HOSTS = {"127.0.0.1", "localhost"}
 THUMB_RE = re.compile(r"^(chapter_\d{2,3}|cut_\d{1,9})\.jpg$")
 
@@ -78,7 +79,73 @@ def clean_settings(raw):
     if not 1 <= s["max_speed"] <= 16:
         raise BadRequest("max_speed must be between 1 and 16.")
     s["keep_idle"] = bool(raw.get("keep_idle", False))
+    s["fill"] = bool(raw.get("fill", False))
     return s
+
+
+VIDEO_EXTS = {".mp4", ".mov", ".m4v", ".mkv", ".webm", ".avi"}
+
+
+def clean_cuts(raw, duration):
+    """Validate hand-removed spans; returns them sorted with overlaps merged."""
+    if not isinstance(raw, list) or len(raw) > MAX_CUTS:
+        raise BadRequest(f"cuts must be a list of up to {MAX_CUTS} [start, end] pairs.")
+    spans = []
+    for item in raw:
+        if not (isinstance(item, (list, tuple)) and len(item) == 2
+                and all(isinstance(x, (int, float)) and not isinstance(x, bool) for x in item)):
+            raise BadRequest("Each cut must be [start, end].")
+        s, e = float(item[0]), float(item[1])
+        if not 0 <= s < e <= duration + 0.05:
+            raise BadRequest("Each cut needs 0 <= start < end <= video length.")
+        spans.append([round(s, 3), round(min(e, duration), 3)])
+    merged = []
+    for s, e in sorted(spans):
+        if merged and s <= merged[-1][1] + 0.001:
+            merged[-1][1] = max(merged[-1][1], e)
+        else:
+            merged.append([s, e])
+    return merged
+
+
+def pick_video():
+    """Show the OS file picker on this machine. Returns a path, None if the
+    user cancelled; raises BadRequest if no picker is available."""
+    if sys.platform == "darwin":
+        script = ('POSIX path of (choose file with prompt "Open a video in vidcut" '
+                  'of type {"public.movie"})')
+        r = subprocess.run(["osascript", "-e", script], capture_output=True, text=True)
+        if r.returncode != 0:
+            return None  # cancelled (error -128) or dialog failed
+        return r.stdout.strip() or None
+    try:
+        import tkinter
+        from tkinter import filedialog
+    except ImportError:
+        raise BadRequest("No file picker here. Type the video's path instead.")
+    root = tkinter.Tk()
+    root.withdraw()
+    root.attributes("-topmost", True)
+    try:
+        path = filedialog.askopenfilename(
+            title="Open a video in vidcut",
+            filetypes=[("Videos", " ".join("*" + e for e in sorted(VIDEO_EXTS))), ("All files", "*")])
+    finally:
+        root.destroy()
+    return path or None
+
+
+def check_video_path(raw):
+    if not isinstance(raw, str) or not raw.strip():
+        raise BadRequest("path must be a file path.")
+    path = Path(raw.strip()).expanduser()
+    if not path.is_absolute():
+        raise BadRequest("Use a full path, like /Users/you/Movies/rec.mp4.")
+    if not path.is_file():
+        raise BadRequest(f"Can't find {path}.")
+    if path.suffix.lower() not in VIDEO_EXTS:
+        raise BadRequest(f"Not a video file: {path.name}.")
+    return path.resolve()
 
 
 def make_thumb(video, t, dest):
@@ -88,12 +155,64 @@ def make_thumb(video, t, dest):
 
 class App:
     def __init__(self, video, out):
+        self.lock = threading.Lock()
+        self.opening = None  # state of the last "open video" request
+        self._set_video(video, out)
+
+    def _set_video(self, video, out):
         self.video = Path(video).resolve()
         self.out = Path(out)
         self.cfile = self.out / "chapters.json"
         self.output = self.video.with_name(f"{self.video.stem}_short.mp4")
-        self.lock = threading.Lock()
         self.job = None
+
+    # --- open another video ---
+    def open_status(self):
+        with self.lock:
+            st = dict(self.opening) if self.opening else {"state": "idle"}
+        st["video"] = str(self.video)
+        return st
+
+    def open_video(self, payload, picker=pick_video):
+        """Switch to another video. Asks the OS picker unless `path` is given.
+        Runs `vidcut analyze` first when the video has no chapters.json."""
+        if not isinstance(payload, dict):
+            raise BadRequest("Body must be a JSON object.")
+        with self.lock:
+            if self.job and self.job["state"] == "running":
+                raise Busy("A render is running. Wait for it before opening another video.")
+            if self.opening and self.opening["state"] == "analyzing":
+                raise Busy("Another video is still being analyzed.")
+        raw = payload.get("path")
+        if raw is None:
+            raw = picker()
+            if raw is None:
+                return {"state": "cancelled", "video": str(self.video)}
+        video = check_video_path(raw)
+        from vidcut.cli import work_dir
+        out = work_dir(video)
+        with self.lock:
+            if self.job and self.job["state"] == "running":
+                raise Busy("A render is running. Wait for it before opening another video.")
+            if (out / "chapters.json").exists():
+                self._set_video(video, out)
+                self.opening = {"state": "ready", "path": str(video), "log": ""}
+            else:
+                self.opening = {"state": "analyzing", "path": str(video), "log": ""}
+                cmd = [sys.executable, "-m", "vidcut", "analyze", str(video)]
+                threading.Thread(target=self._analyze, args=(cmd, video, out), daemon=True).start()
+            return dict(self.opening, video=str(self.video))
+
+    def _analyze(self, cmd, video, out):
+        env = dict(os.environ, PYTHONUNBUFFERED="1")
+        r = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, env=env)
+        log = r.stdout.decode("utf-8", "replace")[-4000:]
+        with self.lock:
+            if r.returncode == 0 and (out / "chapters.json").exists():
+                self._set_video(video, out)
+                self.opening = {"state": "ready", "path": str(video), "log": log}
+            else:
+                self.opening = {"state": "failed", "path": str(video), "log": log}
 
     def load(self):
         return json.loads(self.cfile.read_text())
@@ -106,6 +225,8 @@ class App:
         with self.lock:
             data = self.load()
             self._apply(data, payload)
+            if "cuts" in payload:
+                data["cuts"] = clean_cuts(payload["cuts"], float(data["duration"]))
             if "settings" in payload:
                 data["settings"] = clean_settings(payload["settings"])
             self._write(data)
@@ -207,6 +328,8 @@ class App:
         with self.lock:
             if self.job and self.job["state"] == "running":
                 raise Busy("A render is already running.")
+            if self.opening and self.opening["state"] == "analyzing":
+                raise Busy("Another video is being analyzed. Wait for it to finish.")
             data = self.load()
             data["settings"] = settings
             self.cfile.write_text(json.dumps(data, indent=2))
@@ -218,6 +341,8 @@ class App:
                    "--pad", str(settings["pad"]),
                    "--max-speed", str(settings["max_speed"]),
                    "-o", str(self.output)]
+            if settings["fill"]:
+                cmd.append("--fill")
             if settings["keep_idle"]:
                 cmd.append("--keep-idle")
             self.job = {"state": "running", "log": "", "done_secs": 0.0,
@@ -226,6 +351,8 @@ class App:
             return dict(self.job)
 
     def _run(self, cmd):
+        with self.lock:
+            job = self.job  # keep a handle: opening another video replaces self.job
         env = dict(os.environ, PYTHONUNBUFFERED="1")
         proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, env=env)
         buf = ""
@@ -237,16 +364,16 @@ class App:
             times = re.findall(r"time=(\d+):(\d+):([\d.]+)", buf)
             final = re.search(r"final about (\d+):(\d+)", buf)
             with self.lock:
-                self.job["log"] = buf[-4000:]
+                job["log"] = buf[-4000:]
                 if times:
                     h, m, s = times[-1]
-                    self.job["done_secs"] = int(h) * 3600 + int(m) * 60 + float(s)
+                    job["done_secs"] = int(h) * 3600 + int(m) * 60 + float(s)
                 if final:
-                    self.job["final_secs"] = int(final.group(1)) * 60 + int(final.group(2))
+                    job["final_secs"] = int(final.group(1)) * 60 + int(final.group(2))
         code = proc.wait()
         with self.lock:
-            self.job["state"] = "done" if code == 0 else "failed"
-            self.job["log"] = buf[-4000:]
+            job["state"] = "done" if code == 0 else "failed"
+            job["log"] = buf[-4000:]
 
 
 def make_handler(app):
@@ -354,6 +481,8 @@ def make_handler(app):
                 return self._json(app.load())
             if path == "/api/render":
                 return self._json(app.job_status())
+            if path == "/api/open":
+                return self._json(app.open_status())
             if path == "/video":
                 return self._file(app.video)
             if path == "/output":
@@ -377,7 +506,15 @@ def make_handler(app):
         def do_POST(self):
             if not self._guard(write=True):
                 return
-            if urlparse(self.path).path != "/api/render":
+            path = urlparse(self.path).path
+            if path == "/api/open":
+                try:
+                    return self._json(app.open_video(self._body()))
+                except BadRequest as e:
+                    return self._json({"error": str(e)}, 400)
+                except Busy as e:
+                    return self._json({"error": str(e)}, 409)
+            if path != "/api/render":
                 return self._json({"error": "Not found"}, 404)
             try:
                 self._json(app.start_render(self._body()), 202)

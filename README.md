@@ -46,6 +46,16 @@ pip install -e .
    **Render video**. Edits save to `chapters.json` as you go; the result plays
    in the page. The server listens on 127.0.0.1 only. Ctrl+C stops it.
 
+   - **Open video…** (top right) switches to another recording with the system
+     file dialog, or **Type a path**. A video with no `chapters.json` yet is
+     analyzed first with the default settings.
+   - **Stretch blocks to reach the final length** (Render panel, or
+     `render --fill`): when the cut is shorter than the target, each block
+     gets back an equal share of the idle time next to it. Removed blocks and
+     dropped chapters stay out, and nothing plays slower than 1x.
+   - **Remove block**: click a block on the Edited timeline, then press
+     **Remove block** (or Delete). It leaves the final cut; the Original
+     timeline shows it as removed. **Undo** brings it back.
    - **Final cut preview** plays only what the render will keep, at its speeds,
      without rendering anything.
    - **Speed** per chapter: leave it on Auto, or fix it (0.5x to 8x). Auto
@@ -70,6 +80,7 @@ The editor and `preview.html` use the
 | render | `--drop` | none | Chapter numbers to remove, e.g. `2,5` |
 | render | `--pad` | 0.5 | Seconds kept from each idle stretch |
 | render | `--keep-idle` | off | Don't cut idle stretches |
+| render | `--fill` | off | Stretch blocks with idle time to reach `--target` |
 | render | `--max-speed` | 4.0 | Speed-up cap |
 | render | `-o` | `<name>_short.mp4` | Output file |
 | serve | `--port` | 8765 | Local port for the editor |

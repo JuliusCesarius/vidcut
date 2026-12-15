@@ -11,10 +11,12 @@ venv/
 # vidcut outputs and media
 *_vidcut/
 *_short.mp4
-*.mp4
-*.mov
-*.mkv
-*.webm
+*.[mM][pP]4
+*.[mM][oO][vV]
+*.[mM]4[vV]
+*.[mM][kK][vV]
+*.[wW][eE][bB][mM]
+*.[aA][vV][iI]
 
 # macOS
 .DS_Store
@@ -24,3 +26,11 @@ videos/
 
 # local setup script
 setup_repo.sh
+
+# secrets and local tool settings
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+.claude/

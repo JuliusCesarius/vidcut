@@ -195,28 +195,69 @@ def subtract(segments, spans, pad):
     return result
 
 
-def plan_cut(chapters, idle, pad, keep_idle, target, max_speed):
+def fill_pieces(chapters, pieces, cuts, deficit):
+    """Grow kept pieces into the idle time around them to add `deficit` output
+    seconds. Every gap gives an equal share, limited by its own length. A gap
+    after a block is taken from its start (hold on the result); the gap before
+    a chapter's first block is taken from its end. Hand cuts stay out."""
+    gaps = []  # (chapter index, start, end, speed, has a block before it)
+    for i, c in enumerate(chapters):
+        if not c["keep"]:
+            continue
+        mine = [(s, e) for s, e, _, j in pieces if j == i]
+        for a, b in subtract(subtract([(c["start"], c["end"])], cuts, 0), mine, 0):
+            before = any(abs(e - a) < 0.001 for _, e in mine)
+            gaps.append((i, a, b, c.get("speed") or None, before))
+    caps = sorted((b - a) / (sp or 1.0) for _, a, b, sp, _ in gaps)
+    level, left = 0.0, deficit
+    for n, cap in enumerate(caps):
+        step = (cap - level) * (len(caps) - n)
+        if step >= left:
+            level += left / (len(caps) - n)
+            break
+        level, left = cap, left - step
+    out = list(pieces)
+    for i, a, b, sp, before in gaps:
+        take = min(b - a, level * (sp or 1.0))
+        if take > 0.01:
+            out.append((a, a + take, sp, i) if before else (b - take, b, sp, i))
+    merged = []
+    for s, e, sp, i in sorted(out, key=lambda p: p[0]):
+        if merged and merged[-1][3] == i and s <= merged[-1][1] + 0.001:
+            merged[-1][1] = max(merged[-1][1], e)
+        else:
+            merged.append([s, e, sp, i])
+    return [tuple(p) for p in merged]
+
+
+def plan_cut(chapters, idle, pad, keep_idle, target, max_speed, cuts=(), fill=False):
     """Kept segments as (start, end, speed).
 
+    `cuts` are (start, end) source spans removed by hand.
     A chapter with its own "speed" keeps it. The rest share one auto speed,
     at least 1x and at most max_speed, picked so the output fits target.
     Returns (segments, auto_speed, needed_speed, final_seconds).
     """
-    pieces = []
-    for c in chapters:
+    pieces = []  # (start, end, own speed or None, chapter index)
+    for i, c in enumerate(chapters):
         if not c["keep"]:
             continue
         rng = [(c["start"], c["end"])]
-        for s, e in (rng if keep_idle else subtract(rng, idle, pad)):
-            pieces.append((s, e, c.get("speed") or None))
-    fixed_out = sum((e - s) / sp for s, e, sp in pieces if sp)
-    auto_content = sum(e - s for s, e, sp in pieces if not sp)
+        kept = rng if keep_idle else subtract(rng, idle, pad)
+        for s, e in (subtract(kept, cuts, 0) if cuts else kept):
+            pieces.append((s, e, c.get("speed") or None, i))
+    if fill:
+        short = target - sum((e - s) / (sp or 1.0) for s, e, sp, _ in pieces)
+        if short > 0.05:
+            pieces = fill_pieces(chapters, pieces, cuts, short)
+    fixed_out = sum((e - s) / sp for s, e, sp, _ in pieces if sp)
+    auto_content = sum(e - s for s, e, sp, _ in pieces if not sp)
     needed = 1.0
     if auto_content > 0:
         room = target - fixed_out
         needed = max(1.0, auto_content / room) if room > 0 else float("inf")
     auto = min(needed, max_speed)
-    segs = [(s, e, sp or auto) for s, e, sp in pieces]
+    segs = [(s, e, sp or auto) for s, e, sp, _ in pieces]
     final = sum((e - s) / sp for s, e, sp in segs)
     return segs, auto, needed, final
 
@@ -235,7 +276,9 @@ def cmd_render(args):
         sys.exit("Every chapter is dropped, nothing to render.")
 
     segs, speed, needed, final = plan_cut(chapters, data["idle"], args.pad, args.keep_idle,
-                                          parse_time(args.target), args.max_speed)
+                                          parse_time(args.target), args.max_speed, data.get("cuts", []), args.fill)
+    if not segs:
+        sys.exit("Everything is cut, nothing to render.")
     content = sum(e - s for s, e, _ in segs)
     if needed > args.max_speed:
         print(f"Warning: needs {needed:.1f}x to fit, capped at {args.max_speed}x. "
@@ -306,6 +349,8 @@ def main():
                    help="seconds of each idle stretch to keep (default 0.5)")
     r.add_argument("--keep-idle", action="store_true", help="don't cut idle stretches")
     r.add_argument("--max-speed", type=float, default=4.0)
+    r.add_argument("--fill", action="store_true",
+                   help="if the cut is shorter than --target, keep idle time around blocks to reach it")
     r.add_argument("--fps", type=int, default=30)
     r.add_argument("-o", "--output")
     r.set_defaults(func=cmd_render)

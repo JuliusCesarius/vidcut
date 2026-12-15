@@ -1,4 +1,4 @@
-from vidcut.cli import fmt, parse_time, subtract
+from vidcut.cli import fmt, parse_time, subtract, plan_cut
 
 
 def test_parse_time():
@@ -41,3 +41,24 @@ def test_plan_cut_caps_when_fixed_parts_fill_target():
     segs, auto, needed, final = plan_cut(chapters, [], 0.5, True, 50, 4)
     assert needed == float("inf") and auto == 4
     assert round(final, 2) == 75.0
+
+
+def test_plan_cut_removes_hand_cuts():
+    chapters = [{"start": 0.0, "end": 30.0, "keep": True}]
+    segs, _, _, final = plan_cut(chapters, [], 0.5, False, 300, 4.0, [[10.0, 20.0]])
+    assert [(s, e) for s, e, _ in segs] == [(0.0, 10.0), (20.0, 30.0)]
+    assert final == 20.0
+
+
+def test_fill_stretches_blocks_to_target():
+    chapters = [{"start": 0.0, "end": 40.0, "keep": True}]
+    idle = [(1.0, 19.0), (21.0, 40.0)]
+    cuts = [[10.0, 12.0]]
+    _, _, _, short = plan_cut(chapters, idle, 0.5, False, 10, 4.0, cuts)
+    segs, auto, _, final = plan_cut(chapters, idle, 0.5, False, 10, 4.0, cuts, True)
+    assert short < 6
+    assert abs(final - 10) < 0.05 and abs(auto - 1.0) < 1e-6
+    assert all(e <= 10.0 or s >= 12.0 for s, e, _ in segs)
+    assert all(a[1] <= b[0] + 1e-6 for a, b in zip(segs, segs[1:]))
+    _, _, _, capped = plan_cut(chapters, idle, 0.5, False, 500, 4.0, cuts, True)
+    assert abs(capped - 38.0) < 0.05
